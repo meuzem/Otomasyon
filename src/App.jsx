@@ -321,7 +321,16 @@ const DataTable = ({
           return false;
       };
 
-      if (sortConfig.key) {
+if (sortConfig.key) {
+        if (sortConfig.key === 'cekimDurumu') {
+          const filmRank = { 'Başlamadı': 1, 'Devam Ediyor': 2, 'Tekrar Çekim': 3, 'Tamamlandı': 4, 'Bitti': 5 };
+          const rA = filmRank[a.cekimDurumu] || 0;
+          const rB = filmRank[b.cekimDurumu] || 0;
+          if (rA !== rB) {
+            return sortConfig.direction === 'ascending' ? rA - rB : rB - rA;
+          }
+        }
+
         const aPinned = isPinned(a, sortConfig.key);
         const bPinned = isPinned(b, sortConfig.key);
         if (aPinned && !bPinned) return 1; 
@@ -827,7 +836,7 @@ const FilmingPage = ({ currentUser }) => {
     { key: 'islemZamani', label: 'İşlem Tarih/Saati', readOnly: true },
   ];
 
- useEffect(() => {
+  useEffect(() => {
     if (!currentUser) return; 
     const q = query(collection(db, 'artifacts', appId, 'public', 'data', 'filming_tracking'), orderBy('createdAt', 'desc'));
     const unsub = onSnapshot(q, (snap) => {
@@ -849,11 +858,15 @@ const FilmingPage = ({ currentUser }) => {
         return { id: d.id, ...cleaned };
       });
 
-      list.sort((a, b) => {
-        if (a.cekimDurumu === 'Bitti' && b.cekimDurumu !== 'Bitti') return 1;
-        if (a.cekimDurumu !== 'Bitti' && b.cekimDurumu === 'Bitti') return -1;
+      const getStatusRank = (status) => {
+        if (status === 'Devam Ediyor') return 1;
+        if (status === 'Tekrar Çekim') return 2;
+        if (status === 'Tamamlandı') return 3;
+        if (status === 'Bitti') return 4;
         return 0;
-      });
+      };
+
+      list.sort((a, b) => getStatusRank(a.cekimDurumu) - getStatusRank(b.cekimDurumu));
       setData(list);
     }, (err) => console.error("Filming fetch error:", err));
     return () => unsub();
@@ -907,6 +920,7 @@ const FilmingPage = ({ currentUser }) => {
           onRejectDelete={handleRejectDelete}
           customRowClass={(row) => {
               if (row.deleteRequested) return 'bg-red-50 border-red-200';
+              if (row.cekimDurumu === 'Tamamlandı') return 'bg-blue-50 border-blue-200';
               if (row.cekimDurumu === 'Bitti') return 'bg-green-50 border-green-200';
               return '';
           }}
@@ -1182,6 +1196,7 @@ const DashboardPage = ({ currentUser }) => {
   const montajBekleyenler = useMemo(() => activeEduData.filter(d => d.durum === 'Montaj Sırasında'), [activeEduData]);
 
   // Aşama Süreleri Hesaplama (Gün)
+// Aşama Süreleri Hesaplama (Gün)
   const stageDurations = useMemo(() => {
     const calcDays = (startStr, endStr) => {
       if (!startStr) return null;
@@ -1204,10 +1219,20 @@ const DashboardPage = ({ currentUser }) => {
       filmingByCourse[key].push(f);
     });
 
+    // Montaj Takip kayıtlarını eğitim adına göre (küçük/büyük harf duyarsız) grupla
+    const editingByCourse = {};
+    editData.forEach(e => {
+      const key = e.egitimAdi?.trim().toLocaleLowerCase('tr-TR');
+      if (!key) return;
+      if (!editingByCourse[key]) editingByCourse[key] = [];
+      editingByCourse[key].push(e);
+    });
+
     return activeEduData
       .map(d => {
         const courseKey = d.egitim?.trim().toLocaleLowerCase('tr-TR');
         const matchedFilms = courseKey ? (filmingByCourse[courseKey] || []) : [];
+        const matchedEdits = courseKey ? (editingByCourse[courseKey] || []) : [];
 
         // 1. İçerik Hazırlanma Süresi (Gün): Eğitim Takip sayfasındaki İÇERİK BAŞLAMA TARİHİ baz alınır
         let icerikGun = null;
@@ -1262,9 +1287,17 @@ const DashboardPage = ({ currentUser }) => {
           cekimTuru = 'Çekimde';
         }
 
-        // 3. Montaj Süresi (Gün): MONTAJ BAŞLAMA TARİHİnden itibaren say, durum değiştiğinde bitir
+        // 3. Montaj Süresi (Gün):
+        // Yayında olan eğitimler için Montaj Takip sayfasındaki montajBaslama ve montajBitis tarihlerinden hesapla
         let montajGun = null;
-        if (d.montajBaslama) {
+        if (d.durum === 'Yayında') {
+          const editWithDates = matchedEdits.find(e => e.montajBaslama && e.montajBitis) || matchedEdits.find(e => e.montajBaslama);
+          if (editWithDates) {
+            montajGun = calcDays(editWithDates.montajBaslama, editWithDates.montajBitis || d.yayinTarihi || null);
+          } else if (d.montajBaslama) {
+            montajGun = calcDays(d.montajBaslama, d.montajDurumBitis || d.yayinTarihi || null);
+          }
+        } else if (d.montajBaslama) {
           if (d.durum === 'Montajda') {
             montajGun = calcDays(d.montajBaslama, null);
           } else if (d.montajDurumBitis || d.yayinTarihi) {
@@ -1282,8 +1315,13 @@ const DashboardPage = ({ currentUser }) => {
           montajGun
         };
       })
-      .filter(item => item.icerikGun !== null || item.cekimGun !== null || item.montajGun !== null);
-  }, [activeEduData, filmData]);
+      .filter(item => item.icerikGun !== null || item.cekimGun !== null || item.montajGun !== null)
+      .sort((a, b) => {
+        if (a.durum === 'Yayında' && b.durum !== 'Yayında') return 1;
+        if (a.durum !== 'Yayında' && b.durum === 'Yayında') return -1;
+        return 0;
+      });
+  }, [activeEduData, filmData, editData]);
   
   const egitmenCounts = useMemo(() => {
       const counts = {};
@@ -1597,35 +1635,47 @@ const DashboardPage = ({ currentUser }) => {
                                     <th className="py-2 px-2 font-semibold text-center">Montaj Süresi (Gün)</th>
                                 </tr>
                             </thead>
-                            <tbody>
-                                {stageDurations.map((item, idx) => (
-                                    <tr key={idx} className="border-b border-gray-50 hover:bg-gray-50">
-                                        <td className="py-2 px-2 font-medium text-gray-800 max-w-[200px] truncate" title={item.egitim}>{item.egitim}</td>
-                                        <td className="py-2 px-2 text-gray-600">{item.egitmen}</td>
-                                        <td className="py-2 px-2">
-                                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                                                {item.durum}
-                                            </span>
-                                        </td>
-                                        <td className="py-2 px-2 text-center">
-                                            {item.icerikGun !== null ? (
-                                                <span className="bg-amber-100 text-amber-800 py-0.5 px-2 rounded-full font-bold">{item.icerikGun} gün</span>
-                                            ) : '-'}
-                                        </td>
-                                        <td className="py-2 px-2 text-center">
-                                            {item.cekimGun !== null ? (
-                                                <span className="bg-orange-100 text-orange-800 py-0.5 px-2 rounded-full font-bold" title={item.cekimTuru}>
-                                                    {item.cekimGun} gün ({item.cekimTuru})
+                    <tbody>
+                                {stageDurations.map((item, idx) => {
+                                    const isPublished = item.durum === 'Yayında';
+                                    return (
+                                        <tr 
+                                            key={idx} 
+                                            className={`border-b transition-colors ${
+                                                isPublished 
+                                                    ? 'bg-green-50 border-green-200 text-green-900 hover:bg-green-100/70' 
+                                                    : 'border-gray-50 hover:bg-gray-50'
+                                            }`}
+                                        >
+                                            <td className="py-2 px-2 font-medium max-w-[200px] truncate" title={item.egitim}>{item.egitim}</td>
+                                            <td className="py-2 px-2">{item.egitmen}</td>
+                                            <td className="py-2 px-2">
+                                                <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                                    isPublished ? 'bg-green-200 text-green-900' : 'bg-slate-100 text-slate-700'
+                                                }`}>
+                                                    {item.durum}
                                                 </span>
-                                            ) : '-'}
-                                        </td>
-                                        <td className="py-2 px-2 text-center">
-                                            {item.montajGun !== null ? (
-                                                <span className="bg-purple-100 text-purple-800 py-0.5 px-2 rounded-full font-bold">{item.montajGun} gün</span>
-                                            ) : '-'}
-                                        </td>
-                                    </tr>
-                                ))}
+                                            </td>
+                                            <td className="py-2 px-2 text-center">
+                                                {item.icerikGun !== null ? (
+                                                    <span className="bg-amber-100 text-amber-800 py-0.5 px-2 rounded-full font-bold">{item.icerikGun} gün</span>
+                                                ) : '-'}
+                                            </td>
+                                            <td className="py-2 px-2 text-center">
+                                                {item.cekimGun !== null ? (
+                                                    <span className="bg-orange-100 text-orange-800 py-0.5 px-2 rounded-full font-bold" title={item.cekimTuru}>
+                                                        {item.cekimGun} gün ({item.cekimTuru})
+                                                    </span>
+                                                ) : '-'}
+                                            </td>
+                                            <td className="py-2 px-2 text-center">
+                                                {item.montajGun !== null ? (
+                                                    <span className="bg-purple-100 text-purple-800 py-0.5 px-2 rounded-full font-bold">{item.montajGun} gün</span>
+                                                ) : '-'}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                                 {stageDurations.length === 0 && (
                                     <tr><td colSpan="6" className="text-center py-4 text-gray-400">Tarih bilgisi girilmiş kayıt bulunamadı</td></tr>
                                 )}
