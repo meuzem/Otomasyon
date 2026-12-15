@@ -1174,7 +1174,6 @@ const DashboardPage = ({ currentUser }) => {
   const [filmData, setFilmData] = useState([]);
   const [editData, setEditData] = useState([]);
   const [instructorData, setInstructorData] = useState([]);
-const [instructorData, setInstructorData] = useState([]);
 
   const [stageColWidths, setStageColWidths] = useState({
     egitim: 320,
@@ -1208,8 +1207,6 @@ const [instructorData, setInstructorData] = useState([]);
     document.addEventListener('mouseup', onMouseUp);
   };
 
-  useEffect(() => {
-  
   useEffect(() => {
     if (!currentUser) return; 
     const unsub1 = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'education_tracking'), s => setEduData(s.docs.map(d=>d.data())));
@@ -1334,7 +1331,6 @@ const [instructorData, setInstructorData] = useState([]);
       return false;
     };
 
-    // Gün adlarını JS getDay() (0: Pazar, 1: Pazartesi ... 6: Cumartesi) indeksine çevir
     const parseWorkDaysConfig = (instRecords) => {
       const daySet = new Set();
       let numericDaysPerWeek = null;
@@ -1415,7 +1411,7 @@ const [instructorData, setInstructorData] = useState([]);
         const courseKey = normalizeTitle(d.egitim);
         const instructorCellNorm = normalizeTitle(d.egitmen);
 
-        // Eğitmen Yönetimi eşleştirmesi: Eğitim Takip'teki eğitmen hücresi içinde Eğitmen Yönetimi'ndeki isim geçiyorsa eşleştir
+        // Eğitmen Yönetimi eşleştirmesi
         const matchedInstructors = instructorCellNorm
           ? instructorData.filter(inst => {
               const instName = normalizeTitle(inst.egitmenAdi || inst.adSoyad || inst.egitmen || inst.isim || inst.name);
@@ -1446,7 +1442,7 @@ const [instructorData, setInstructorData] = useState([]);
             })
           : [];
 
-        // 1. İçerik Hazırlanma Süresi (Gün & Çalışma Günü & Hafta)
+        // 1. İçerik Hazırlanma Süresi
         let icerikGun = null;
         let icerikEndUsed = null;
         let hasIcerikRange = false;
@@ -1466,7 +1462,7 @@ const [instructorData, setInstructorData] = useState([]);
         const icerikCalismaGunu = hasIcerikRange ? calcWorkingDays(d.icerikBaslama, icerikEndUsed, workConfig) : null;
         const icerikHafta = toWeeks(icerikGun);
 
-        // 2. Çekim Süresi (Gün & Çalışma Günü & Hafta)
+        // 2. Çekim Süresi
         let cekimGun = null;
         let cekimTuru = null;
         let cekimStartUsed = null;
@@ -1522,7 +1518,7 @@ const [instructorData, setInstructorData] = useState([]);
         const cekimCalismaGunu = hasCekimRange ? calcWorkingDays(cekimStartUsed, cekimEndUsed, workConfig) : null;
         const cekimHafta = toWeeks(cekimGun);
 
-        // 3. Montaj Süresi (Gün & Hafta): Yalnızca Montaj Takip sayfasından alınır
+        // 3. Montaj Süresi: Yalnızca Montaj Takip sayfasından alınır
         let montajGun = null;
         const editRecord =
           matchedEdits.find(e => e.montajBaslama && e.montajBitis) ||
@@ -1647,7 +1643,7 @@ const [instructorData, setInstructorData] = useState([]);
         });
         htmlContent += `</table><br/>`;
 
-htmlContent += `<h2>Egitim Asama Sureleri (Gun ve Hafta)</h2><table border="1"><tr><th>Egitim Adi</th><th>Egitmen</th><th>Mevcut Durum</th><th>Egitmen Calisma Gunu (Icerik)</th><th>Icerik Hazirlanma Suresi (Hafta)</th><th>Egitmen Calisma Gunu (Cekim)</th><th>Cekim Suresi (Hafta)</th><th>Montaj Suresi (Gun)</th><th>Montaj Suresi (Hafta)</th></tr>`;
+        htmlContent += `<h2>Egitim Asama Sureleri (Gun ve Hafta)</h2><table border="1"><tr><th>Egitim Adi</th><th>Egitmen</th><th>Mevcut Durum</th><th>Egitmen Calisma Gunu (Icerik)</th><th>Icerik Hazirlanma Suresi (Hafta)</th><th>Egitmen Calisma Gunu (Cekim)</th><th>Cekim Suresi (Hafta)</th><th>Montaj Suresi (Gun)</th><th>Montaj Suresi (Hafta)</th></tr>`;
         stageDurations.forEach(item => {
             htmlContent += `<tr><td>${item.egitim}</td><td>${item.egitmen}</td><td>${item.durum}</td><td>${item.icerikCalismaGunu !== null ? item.icerikCalismaGunu : ''}</td><td>${item.icerikHafta !== null ? item.icerikHafta : '-'}</td><td>${item.cekimCalismaGunu !== null ? item.cekimCalismaGunu : ''}</td><td>${item.cekimHafta !== null ? `${item.cekimHafta}${item.cekimTuru ? ` (${item.cekimTuru})` : ''}` : '-'}</td><td>${item.montajGun !== null ? item.montajGun : '-'}</td><td>${item.montajHafta !== null ? item.montajHafta : '-'}</td></tr>`;
         });
@@ -1839,7 +1835,7 @@ htmlContent += `<h2>Egitim Asama Sureleri (Gun ve Hafta)</h2><table border="1"><
                   </div>
                 </div>
 
-                {/* ALAN Raporlama Izgarası (Zorunlu Kural Uygulaması) */}
+                {/* ALAN Raporlama Izgarası */}
                 <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200">
                     <h3 className="text-sm font-bold text-gray-700 mb-4">Alan Bazlı Detaylı Dağılım Raporu</h3>
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
@@ -1855,7 +1851,7 @@ htmlContent += `<h2>Egitim Asama Sureleri (Gun ve Hafta)</h2><table border="1"><
                     </div>
                 </div>
 
-{/* Eğitim Aşama Süreleri (Gün & Hafta & Eğitmen Çalışma Günü) Raporu */}
+                {/* Eğitim Aşama Süreleri (Gün & Hafta & Eğitmen Çalışma Günü) Raporu */}
                 <div className="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col max-h-[460px]">
                     <div className="p-3 border-b border-gray-100 bg-gray-50 rounded-t-xl flex justify-between items-center">
                         <h3 className="text-sm font-bold text-gray-800">Eğitim Aşama Süreleri (Gün & Hafta)</h3>
