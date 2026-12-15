@@ -695,27 +695,30 @@ const EducationPage = ({ currentUser }) => {
              kaynak: 'GoogleSheets'
         };
 
-   const existingDoc = existingDocs[egitimAdi.toLowerCase()];
-        if (existingDoc) {
-           const prevData = existingDoc.data();
-           const todayStr = new Date().toISOString().slice(0, 10);
-           if (prevData.durum !== recordData.durum) {
-             if (prevData.durum === 'Eğitmen İçerik Hazırlıyor' && !prevData.icerikDurumBitis) {
-               recordData.icerikDurumBitis = todayStr;
-             }
-             if ((prevData.durum === 'Çekimde' || prevData.durum === 'Ekran Çekiminde') && !prevData.cekimDurumBitis) {
-               recordData.cekimDurumBitis = todayStr;
-             }
-             if (prevData.durum === 'Montajda' && !prevData.montajDurumBitis) {
-               recordData.montajDurumBitis = todayStr;
-             }
+const existingDoc = existingDocs[egitimAdi.toLowerCase()];
+      if (existingDoc) {
+         const prevData = existingDoc.data();
+         const todayStr = new Date().toISOString().slice(0, 10);
+         if (prevData.durum !== recordData.durum) {
+           if (prevData.durum === 'Eğitmen İçerik Hazırlıyor' && !prevData.icerikDurumBitis) {
+             recordData.icerikDurumBitis = todayStr;
            }
-           batch.update(existingDoc.ref, recordData);
-        } else {
-           recordData.createdAt = serverTimestamp();
-           const newRef = doc(collection(db, 'artifacts', appId, 'public', 'data', 'education_tracking'));
-           batch.set(newRef, recordData);
-        }
+           if (prevData.durum === 'Ekran Çekiminde' && !prevData.ekranCekimiBitis) {
+             recordData.ekranCekimiBitis = todayStr;
+           }
+           if (prevData.durum === 'Çekimde' && !prevData.cekimDurumBitis) {
+             recordData.cekimDurumBitis = todayStr;
+           }
+           if (prevData.durum === 'Montajda' && !prevData.montajDurumBitis) {
+             recordData.montajDurumBitis = todayStr;
+           }
+         }
+         batch.update(existingDoc.ref, recordData);
+      } else {
+         recordData.createdAt = serverTimestamp();
+         const newRef = doc(collection(db, 'artifacts', appId, 'public', 'data', 'education_tracking'));
+         batch.set(newRef, recordData);
+      }
       }
 
       if (validRowCount > 10) {
@@ -1036,25 +1039,28 @@ const InstructorPage = ({ currentUser }) => {
     const handleAdd = async (form) => {
         await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'instructor_management'), { ...form, createdAt: serverTimestamp() });
     };
-   const handleUpdate = async (id, form) => {
-    const existing = data.find(d => d.id === id);
-    const updatedForm = { ...form };
-    const todayStr = new Date().toISOString().slice(0, 10);
+ const handleUpdate = async (id, form) => {
+  const existing = data.find(d => d.id === id);
+  const updatedForm = { ...form };
+  const todayStr = new Date().toISOString().slice(0, 10);
 
-    if (existing && existing.durum !== updatedForm.durum) {
-      if (existing.durum === 'Eğitmen İçerik Hazırlıyor' && !updatedForm.icerikDurumBitis) {
-        updatedForm.icerikDurumBitis = todayStr;
-      }
-      if ((existing.durum === 'Çekimde' || existing.durum === 'Ekran Çekiminde') && !updatedForm.cekimDurumBitis) {
-        updatedForm.cekimDurumBitis = todayStr;
-      }
-      if (existing.durum === 'Montajda' && !updatedForm.montajDurumBitis) {
-        updatedForm.montajDurumBitis = todayStr;
-      }
+  if (existing && existing.durum !== updatedForm.durum) {
+    if (existing.durum === 'Eğitmen İçerik Hazırlıyor' && !updatedForm.icerikDurumBitis) {
+      updatedForm.icerikDurumBitis = todayStr;
     }
+    if (existing.durum === 'Ekran Çekiminde' && !updatedForm.ekranCekimiBitis) {
+      updatedForm.ekranCekimiBitis = todayStr;
+    }
+    if (existing.durum === 'Çekimde' && !updatedForm.cekimDurumBitis) {
+      updatedForm.cekimDurumBitis = todayStr;
+    }
+    if (existing.durum === 'Montajda' && !updatedForm.montajDurumBitis) {
+      updatedForm.montajDurumBitis = todayStr;
+    }
+  }
 
-    await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'education_tracking', id), updatedForm);
-  };
+  await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'education_tracking', id), updatedForm);
+};
     const handleDelete = async (id) => {
         if(window.confirm('Bu kaydı silmek istediğinize emin misiniz?')) {
             await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'instructor_management', id));
@@ -1252,7 +1258,7 @@ const DashboardPage = ({ currentUser }) => {
         const courseKey = normalizeTitle(d.egitim);
         const instructorKey = normalizeTitle(d.egitmen);
 
-        // Çekim Takip eşleştirmesi (Yalnızca birebir tam eğitim adı eşleşmesi)
+        // Çekim Takip eşleştirmesi (Stüdyo çekimleri)
         const matchedFilms = courseKey
           ? filmData.filter(f => {
               const fKey = normalizeTitle(f.egitimAdi || f.egitim);
@@ -1262,7 +1268,7 @@ const DashboardPage = ({ currentUser }) => {
             })
           : [];
 
-        // Montaj Takip eşleştirmesi (Yalnızca birebir tam eğitim adı eşleşmesi)
+        // Montaj Takip eşleştirmesi
         const matchedEdits = courseKey
           ? editData.filter(e => {
               const eKey = normalizeTitle(e.egitimAdi || e.egitim);
@@ -1272,7 +1278,7 @@ const DashboardPage = ({ currentUser }) => {
             })
           : [];
 
-        // 1. İçerik Hazırlanma Süresi (Gün): Eğitim Takip sayfasındaki İÇERİK BAŞLAMA TARİHİ baz alınır
+        // 1. İçerik Hazırlanma Süresi (Gün): Eğitim Takip'teki İÇERİK BAŞLAMA TARİHİ baz alınır
         let icerikGun = null;
         if (d.icerikBaslama) {
           if (d.durum === 'Eğitmen İçerik Hazırlıyor') {
@@ -1287,7 +1293,7 @@ const DashboardPage = ({ currentUser }) => {
         let cekimTuru = null;
 
         if (matchedFilms.length > 0) {
-          // Çekim Takip sayfasında birebir eşleşen kayıt varsa (Stüdyo Çekimi)
+          // A) Stüdyo çekimi: Çekim Takip sayfasından başlama ve Bitti ise bitiş tarihi alınır
           const sortedStarts = getSortedDates(matchedFilms.map(f => f.cekimBaslama));
           const filmStart = sortedStarts[0] || null;
           const finishedRecords = matchedFilms.filter(f => f.cekimDurumu === 'Bitti');
@@ -1306,21 +1312,19 @@ const DashboardPage = ({ currentUser }) => {
             cekimTuru = 'Çekimde';
           }
         } else if (d.cekimBaslama) {
-          // Çekim Takip sayfasında kaydı yoksa (Ekran Çekimi):
-          // Eğitim Takip sayfasındaki ÇEKİM BAŞLAMA TARİHİnden MONTAJ BAŞLAMA TARİHİne kadar olan süreyi hesapla
+          // B) Ekran çekimi (sadece Eğitim Takip tablosunda bulunur):
+          // Başlama tarihi: ÇEKİM BAŞLAMA TARİHİ (d.cekimBaslama)
+          // Bitiş tarihi: durum seçeneğinin ilk değiştiği tarih (d.ekranCekimiBitis / d.cekimDurumBitis / d.montajBaslama)
           if (d.durum === 'Ekran Çekiminde') {
-            cekimGun = calcDays(d.cekimBaslama, d.montajBaslama || null);
-            cekimTuru = 'Ekran Çekiminde';
-          } else if (d.montajBaslama || d.cekimDurumBitis) {
-            cekimGun = calcDays(d.cekimBaslama, d.montajBaslama || d.cekimDurumBitis);
-            cekimTuru = 'Ekran Çekimi';
-          } else if (d.durum === 'Çekimde') {
             cekimGun = calcDays(d.cekimBaslama, null);
-            cekimTuru = 'Çekimde';
+            cekimTuru = 'Ekran Çekiminde';
+          } else if (d.ekranCekimiBitis || d.cekimDurumBitis || d.montajBaslama) {
+            cekimGun = calcDays(d.cekimBaslama, d.ekranCekimiBitis || d.cekimDurumBitis || d.montajBaslama);
+            cekimTuru = 'Ekran Çekimi';
           }
         }
 
-        // 3. Montaj Süresi (Gün): SADECE Montaj Takip sayfasından alınır
+        // 3. Montaj Süresi (Gün): Yalnızca Montaj Takip sayfasından alınır
         let montajGun = null;
         const editRecord =
           matchedEdits.find(e => e.montajBaslama && e.montajBitis) ||
