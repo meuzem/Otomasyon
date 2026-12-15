@@ -1136,13 +1136,15 @@ const DashboardPage = ({ currentUser }) => {
   const [eduData, setEduData] = useState([]);
   const [filmData, setFilmData] = useState([]);
   const [editData, setEditData] = useState([]);
+  const [instructorData, setInstructorData] = useState([]);
 
   useEffect(() => {
     if (!currentUser) return; 
     const unsub1 = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'education_tracking'), s => setEduData(s.docs.map(d=>d.data())));
     const unsub2 = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'filming_tracking'), s => setFilmData(s.docs.map(d=>d.data())));
     const unsub3 = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'editing_tracking'), s => setEditData(s.docs.map(d=>d.data())));
-    return () => { unsub1(); unsub2(); unsub3(); };
+    const unsub4 = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'instructor_management'), s => setInstructorData(s.docs.map(d=>d.data())));
+    return () => { unsub1(); unsub2(); unsub3(); unsub4(); };
   }, [currentUser]);
 
   // HARİÇ TUTULACAK DURUMLAR - Hiçbir raporda veya grafikte sayılmayacak.
@@ -1201,8 +1203,7 @@ const DashboardPage = ({ currentUser }) => {
   const cekimBekleyenler = useMemo(() => activeEduData.filter(d => d.durum === 'Çekim Bekliyor'), [activeEduData]);
   const montajBekleyenler = useMemo(() => activeEduData.filter(d => d.durum === 'Montaj Sırasında'), [activeEduData]);
 
-  // Aşama Süreleri Hesaplama (Gün)
-// Aşama Süreleri Hesaplama (Gün)
+  // Aşama Süreleri Hesaplama (Gün + Eğitmen Çalışma Günü + Hafta)
   const stageDurations = useMemo(() => {
     const parseAnyDate = (val) => {
       if (!val) return null;
@@ -1261,10 +1262,97 @@ const DashboardPage = ({ currentUser }) => {
       return false;
     };
 
+    // Gün adlarını JS getDay() (0: Pazar, 1: Pazartesi ... 6: Cumartesi) indeksine çevir
+    const parseWorkDaysConfig = (instRecords) => {
+      const daySet = new Set();
+      let numericDaysPerWeek = null;
+
+      instRecords.forEach(rec => {
+        const rawVal =
+          rec.calismaGunleri ??
+          rec.calismaGunu ??
+          rec.gunler ??
+          rec.calisma_gunleri ??
+          rec.calisma_gunu ??
+          '';
+        const str = normalizeTitle(rawVal);
+        if (!str) return;
+
+        if (str.includes('pazartesi') || /\bpzt\b/.test(str)) daySet.add(1);
+        if (str.includes('sali') || /\bsal\b/.test(str)) daySet.add(2);
+        if (str.includes('carsamba') || /\bcar\b/.test(str)) daySet.add(3);
+        if (str.includes('persembe') || /\bper\b/.test(str)) daySet.add(4);
+        if (str.includes('cuma') && !str.includes('cumartesi')) daySet.add(5);
+        if (str.includes('cumartesi') || /\bcmt\b/.test(str)) daySet.add(6);
+        if (str.includes('pazar') && !str.includes('pazartesi')) daySet.add(0);
+
+        if (str.includes('hafta ici') || str.includes('haftaici')) {
+          [1, 2, 3, 4, 5].forEach(d => daySet.add(d));
+        }
+        if (str.includes('her gun') || str.includes('tam zamanli')) {
+          [1, 2, 3, 4, 5, 6].forEach(d => daySet.add(d));
+        }
+
+        const numMatch = str.match(/\b([1-7])\b/);
+        if (numMatch && daySet.size === 0) {
+          const n = Number(numMatch[1]);
+          numericDaysPerWeek = numericDaysPerWeek ? Math.max(numericDaysPerWeek, n) : n;
+        }
+      });
+
+      if (daySet.size > 0) return { type: 'set', daySet };
+      if (numericDaysPerWeek !== null) return { type: 'count', count: numericDaysPerWeek };
+      return null;
+    };
+
+    const calcWorkingDays = (startStr, endStr, workConfig) => {
+      if (!workConfig) return null;
+      const start = parseAnyDate(startStr);
+      if (!start) return null;
+      const end = endStr ? parseAnyDate(endStr) : new Date();
+      if (!end) return null;
+      start.setHours(0, 0, 0, 0);
+      end.setHours(0, 0, 0, 0);
+      if (end < start) return 0;
+
+      if (workConfig.type === 'set') {
+        let count = 0;
+        const cur = new Date(start);
+        while (cur <= end) {
+          if (workConfig.daySet.has(cur.getDay())) count++;
+          cur.setDate(cur.getDate() + 1);
+        }
+        return count;
+      }
+
+      if (workConfig.type === 'count') {
+        const totalCalDays = Math.floor((end - start) / (1000 * 60 * 60 * 24));
+        return Math.round((totalCalDays / 7) * workConfig.count);
+      }
+
+      return null;
+    };
+
+    const toWeeks = (days) => {
+      if (days === null || days === undefined) return null;
+      return Number((days / 7).toFixed(1));
+    };
+
     return activeEduData
       .map(d => {
         const courseKey = normalizeTitle(d.egitim);
-        const instructorKey = normalizeTitle(d.egitmen);
+        const instructorCellNorm = normalizeTitle(d.egitmen);
+
+        // Eğitmen Yönetimi eşleştirmesi: Eğitim Takip'teki eğitmen hücresi içinde Eğitmen Yönetimi'ndeki isim geçiyorsa eşleştir
+        const matchedInstructors = instructorCellNorm
+          ? instructorData.filter(inst => {
+              const instName = normalizeTitle(inst.egitmenAdi || inst.adSoyad || inst.egitmen || inst.isim || inst.name);
+              if (!instName || instName.length < 3) return false;
+              return instructorCellNorm.includes(instName) || instName.includes(instructorCellNorm);
+            })
+          : [];
+
+        const workConfig = matchedInstructors.length > 0 ? parseWorkDaysConfig(matchedInstructors) : null;
 
         // Çekim Takip eşleştirmesi
         const matchedFilms = courseKey
@@ -1272,7 +1360,7 @@ const DashboardPage = ({ currentUser }) => {
               const fKey = normalizeTitle(f.egitimAdi || f.egitim);
               if (!isTitleMatch(fKey, courseKey)) return false;
               const fInst = normalizeTitle(f.egitmen);
-              return !instructorKey || !fInst || fInst === instructorKey;
+              return !instructorCellNorm || !fInst || fInst === instructorCellNorm || instructorCellNorm.includes(fInst) || fInst.includes(instructorCellNorm);
             })
           : [];
 
@@ -1282,26 +1370,38 @@ const DashboardPage = ({ currentUser }) => {
               const eKey = normalizeTitle(e.egitimAdi || e.egitim);
               if (!isTitleMatch(eKey, courseKey)) return false;
               const eInst = normalizeTitle(e.egitmen);
-              return !instructorKey || !eInst || eInst === instructorKey;
+              return !instructorCellNorm || !eInst || eInst === instructorCellNorm || instructorCellNorm.includes(eInst) || eInst.includes(instructorCellNorm);
             })
           : [];
 
-        // 1. İçerik Hazırlanma Süresi (Gün): Eğitim Takip'teki İÇERİK BAŞLAMA TARİHİ baz alınır
+        // 1. İçerik Hazırlanma Süresi (Gün & Çalışma Günü & Hafta)
         let icerikGun = null;
+        let icerikEndUsed = null;
+        let hasIcerikRange = false;
+
         if (d.icerikBaslama) {
           if (d.durum === 'Eğitmen İçerik Hazırlıyor') {
             icerikGun = calcDays(d.icerikBaslama, null);
+            icerikEndUsed = null;
+            hasIcerikRange = true;
           } else if (d.icerikDurumBitis || d.cekimBaslama) {
-            icerikGun = calcDays(d.icerikBaslama, d.icerikDurumBitis || d.cekimBaslama);
+            icerikEndUsed = d.icerikDurumBitis || d.cekimBaslama;
+            icerikGun = calcDays(d.icerikBaslama, icerikEndUsed);
+            hasIcerikRange = true;
           }
         }
 
-        // 2. Çekim Süresi (Gün)
+        const icerikCalismaGunu = hasIcerikRange ? calcWorkingDays(d.icerikBaslama, icerikEndUsed, workConfig) : null;
+        const icerikHafta = toWeeks(icerikGun);
+
+        // 2. Çekim Süresi (Gün & Çalışma Günü & Hafta)
         let cekimGun = null;
         let cekimTuru = null;
+        let cekimStartUsed = null;
+        let cekimEndUsed = null;
+        let hasCekimRange = false;
 
         if (matchedFilms.length > 0) {
-          // A) Çekim Takip sayfasında kaydı varsa: en erken çekim başlama ve Bitti ise çekim bitiş tarihi
           const sortedStarts = getSortedDates(matchedFilms.map(f => f.cekimBaslama));
           const filmStart = sortedStarts[0] || null;
           const finishedRecords = matchedFilms.filter(f => f.cekimDurumu === 'Bitti');
@@ -1314,27 +1414,43 @@ const DashboardPage = ({ currentUser }) => {
             if (filmStart && filmEnd) {
               cekimGun = calcDays(filmStart, filmEnd);
               cekimTuru = 'Bitti';
+              cekimStartUsed = filmStart;
+              cekimEndUsed = filmEnd;
+              hasCekimRange = true;
             }
           } else if (filmStart) {
             cekimGun = calcDays(filmStart, null);
             cekimTuru = 'Çekimde';
+            cekimStartUsed = filmStart;
+            cekimEndUsed = null;
+            hasCekimRange = true;
           }
         } else if (d.cekimBaslama) {
-          // B) Çekim Takip sayfasında kaydı yoksa Eğitim Takip'teki ÇEKİM BAŞLAMA TARİHİnden hesaplanır
-          // NOT: Hiçbir satıra otomatik '(Ekran Çekimi)' yazılmaz; sadece aktif 'Ekran Çekiminde' ise belirtilir
           if (d.durum === 'Ekran Çekiminde') {
             cekimGun = calcDays(d.cekimBaslama, null);
             cekimTuru = 'Ekran Çekiminde';
+            cekimStartUsed = d.cekimBaslama;
+            cekimEndUsed = null;
+            hasCekimRange = true;
           } else if (d.durum === 'Çekimde') {
             cekimGun = calcDays(d.cekimBaslama, null);
             cekimTuru = 'Çekimde';
+            cekimStartUsed = d.cekimBaslama;
+            cekimEndUsed = null;
+            hasCekimRange = true;
           } else if (d.ekranCekimiBitis || d.cekimDurumBitis || d.montajBaslama) {
-            cekimGun = calcDays(d.cekimBaslama, d.ekranCekimiBitis || d.cekimDurumBitis || d.montajBaslama);
+            cekimStartUsed = d.cekimBaslama;
+            cekimEndUsed = d.ekranCekimiBitis || d.cekimDurumBitis || d.montajBaslama;
+            cekimGun = calcDays(cekimStartUsed, cekimEndUsed);
             cekimTuru = null;
+            hasCekimRange = true;
           }
         }
 
-        // 3. Montaj Süresi (Gün): Yalnızca Montaj Takip sayfasından alınır
+        const cekimCalismaGunu = hasCekimRange ? calcWorkingDays(cekimStartUsed, cekimEndUsed, workConfig) : null;
+        const cekimHafta = toWeeks(cekimGun);
+
+        // 3. Montaj Süresi (Gün & Hafta): Yalnızca Montaj Takip sayfasından alınır
         let montajGun = null;
         const editRecord =
           matchedEdits.find(e => e.montajBaslama && e.montajBitis) ||
@@ -1348,14 +1464,21 @@ const DashboardPage = ({ currentUser }) => {
           }
         }
 
+        const montajHafta = toWeeks(montajGun);
+
         return {
           egitim: d.egitim || '-',
           egitmen: d.egitmen || '-',
           durum: d.durum || '-',
           icerikGun,
+          icerikCalismaGunu,
+          icerikHafta,
           cekimGun,
+          cekimCalismaGunu,
           cekimTuru,
-          montajGun
+          cekimHafta,
+          montajGun,
+          montajHafta
         };
       })
       .filter(item => item.icerikGun !== null || item.cekimGun !== null || item.montajGun !== null)
@@ -1364,7 +1487,7 @@ const DashboardPage = ({ currentUser }) => {
         if (a.durum !== 'Yayında' && b.durum === 'Yayında') return -1;
         return 0;
       });
-  }, [activeEduData, filmData, editData]);
+  }, [activeEduData, filmData, editData, instructorData]);
   
   const egitmenCounts = useMemo(() => {
       const counts = {};
@@ -1452,9 +1575,9 @@ const DashboardPage = ({ currentUser }) => {
         });
         htmlContent += `</table><br/>`;
 
-        htmlContent += `<h2>Egitim Asama Sureleri (Gun)</h2><table border="1"><tr><th>Egitim Adi</th><th>Egitmen</th><th>Mevcut Durum</th><th>Icerik Hazirlanma Suresi (Gun)</th><th>Cekim Suresi (Gun)</th><th>Montaj Suresi (Gun)</th></tr>`;
+        htmlContent += `<h2>Egitim Asama Sureleri (Gun ve Hafta)</h2><table border="1"><tr><th>Egitim Adi</th><th>Egitmen</th><th>Mevcut Durum</th><th>Icerik Hazirlanma Suresi (Gun)</th><th>Egitmen Calisma Gunu (Icerik)</th><th>Icerik Hazirlanma Suresi (Hafta)</th><th>Cekim Suresi (Gun)</th><th>Egitmen Calisma Gunu (Cekim)</th><th>Cekim Suresi (Hafta)</th><th>Montaj Suresi (Gun)</th><th>Montaj Suresi (Hafta)</th></tr>`;
         stageDurations.forEach(item => {
-            htmlContent += `<tr><td>${item.egitim}</td><td>${item.egitmen}</td><td>${item.durum}</td><td>${item.icerikGun !== null ? item.icerikGun : '-'}</td><td>${item.cekimGun !== null ? `${item.cekimGun} (${item.cekimTuru})` : '-'}</td><td>${item.montajGun !== null ? item.montajGun : '-'}</td></tr>`;
+            htmlContent += `<tr><td>${item.egitim}</td><td>${item.egitmen}</td><td>${item.durum}</td><td>${item.icerikGun !== null ? item.icerikGun : '-'}</td><td>${item.icerikCalismaGunu !== null ? item.icerikCalismaGunu : '-'}</td><td>${item.icerikHafta !== null ? item.icerikHafta : '-'}</td><td>${item.cekimGun !== null ? `${item.cekimGun}${item.cekimTuru ? ` (${item.cekimTuru})` : ''}` : '-'}</td><td>${item.cekimCalismaGunu !== null ? item.cekimCalismaGunu : '-'}</td><td>${item.cekimHafta !== null ? item.cekimHafta : '-'}</td><td>${item.montajGun !== null ? item.montajGun : '-'}</td><td>${item.montajHafta !== null ? item.montajHafta : '-'}</td></tr>`;
         });
         htmlContent += `</table>`;
     }
@@ -1660,25 +1783,30 @@ const DashboardPage = ({ currentUser }) => {
                     </div>
                 </div>
 
-                {/* Eğitim Aşama Süreleri (Gün) Raporu (En Altta) */}
-                <div className="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col max-h-[380px]">
+                {/* Eğitim Aşama Süreleri (Gün & Hafta & Eğitmen Çalışma Günü) Raporu */}
+                <div className="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col max-h-[420px]">
                     <div className="p-3 border-b border-gray-100 bg-gray-50 rounded-t-xl flex justify-between items-center">
-                        <h3 className="text-sm font-bold text-gray-800">Eğitim Aşama Süreleri (Gün)</h3>
+                        <h3 className="text-sm font-bold text-gray-800">Eğitim Aşama Süreleri (Gün & Hafta)</h3>
                         <span className="text-xs text-gray-500">{stageDurations.length} Kayıt</span>
                     </div>
                     <div className="flex-1 overflow-auto p-2">
                         <table className="w-full text-left text-xs border-collapse">
-                            <thead className="sticky top-0 bg-white">
+                            <thead className="sticky top-0 bg-white z-10">
                                 <tr className="border-b text-gray-600">
                                     <th className="py-2 px-2 font-semibold">Eğitim Adı</th>
                                     <th className="py-2 px-2 font-semibold">Eğitmen</th>
                                     <th className="py-2 px-2 font-semibold">Mevcut Durum</th>
                                     <th className="py-2 px-2 font-semibold text-center">İçerik Hazırlanma Süresi (Gün)</th>
+                                    <th className="py-2 px-2 font-semibold text-center">Eğitmen Çalışma Günü (İçerik)</th>
+                                    <th className="py-2 px-2 font-semibold text-center">İçerik Hazırlanma Süresi (Hafta)</th>
                                     <th className="py-2 px-2 font-semibold text-center">Çekim Süresi (Gün)</th>
+                                    <th className="py-2 px-2 font-semibold text-center">Eğitmen Çalışma Günü (Çekim)</th>
+                                    <th className="py-2 px-2 font-semibold text-center">Çekim Süresi (Hafta)</th>
                                     <th className="py-2 px-2 font-semibold text-center">Montaj Süresi (Gün)</th>
+                                    <th className="py-2 px-2 font-semibold text-center">Montaj Süresi (Hafta)</th>
                                 </tr>
                             </thead>
-                    <tbody>
+                            <tbody>
                                 {stageDurations.map((item, idx) => {
                                     const isPublished = item.durum === 'Yayında';
                                     return (
@@ -1705,10 +1833,30 @@ const DashboardPage = ({ currentUser }) => {
                                                 ) : '-'}
                                             </td>
                                             <td className="py-2 px-2 text-center">
+                                                {item.icerikCalismaGunu !== null ? (
+                                                    <span className="bg-amber-50 text-amber-900 border border-amber-200 py-0.5 px-2 rounded-full font-semibold">{item.icerikCalismaGunu} gün</span>
+                                                ) : ''}
+                                            </td>
+                                            <td className="py-2 px-2 text-center">
+                                                {item.icerikHafta !== null ? (
+                                                    <span className="text-amber-900 font-semibold">{item.icerikHafta} hafta</span>
+                                                ) : '-'}
+                                            </td>
+                                            <td className="py-2 px-2 text-center">
                                                 {item.cekimGun !== null ? (
-                                                    <span className="bg-orange-100 text-orange-800 py-0.5 px-2 rounded-full font-bold" title={item.cekimTuru}>
-                                                        {item.cekimGun} gün ({item.cekimTuru})
+                                                    <span className="bg-orange-100 text-orange-800 py-0.5 px-2 rounded-full font-bold" title={item.cekimTuru || ''}>
+                                                        {item.cekimGun} gün{item.cekimTuru ? ` (${item.cekimTuru})` : ''}
                                                     </span>
+                                                ) : '-'}
+                                            </td>
+                                            <td className="py-2 px-2 text-center">
+                                                {item.cekimCalismaGunu !== null ? (
+                                                    <span className="bg-orange-50 text-orange-900 border border-orange-200 py-0.5 px-2 rounded-full font-semibold">{item.cekimCalismaGunu} gün</span>
+                                                ) : ''}
+                                            </td>
+                                            <td className="py-2 px-2 text-center">
+                                                {item.cekimHafta !== null ? (
+                                                    <span className="text-orange-900 font-semibold">{item.cekimHafta} hafta</span>
                                                 ) : '-'}
                                             </td>
                                             <td className="py-2 px-2 text-center">
@@ -1716,11 +1864,16 @@ const DashboardPage = ({ currentUser }) => {
                                                     <span className="bg-purple-100 text-purple-800 py-0.5 px-2 rounded-full font-bold">{item.montajGun} gün</span>
                                                 ) : '-'}
                                             </td>
+                                            <td className="py-2 px-2 text-center">
+                                                {item.montajHafta !== null ? (
+                                                    <span className="text-purple-900 font-semibold">{item.montajHafta} hafta</span>
+                                                ) : '-'}
+                                            </td>
                                         </tr>
                                     );
                                 })}
                                 {stageDurations.length === 0 && (
-                                    <tr><td colSpan="6" className="text-center py-4 text-gray-400">Tarih bilgisi girilmiş kayıt bulunamadı</td></tr>
+                                    <tr><td colSpan="11" className="text-center py-4 text-gray-400">Tarih bilgisi girilmiş kayıt bulunamadı</td></tr>
                                 )}
                             </tbody>
                         </table>
