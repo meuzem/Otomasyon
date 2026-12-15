@@ -814,11 +814,28 @@ const FilmingPage = ({ currentUser }) => {
     { key: 'islemZamani', label: 'İşlem Tarih/Saati', readOnly: true },
   ];
 
-  useEffect(() => {
+ useEffect(() => {
     if (!currentUser) return; 
     const q = query(collection(db, 'artifacts', appId, 'public', 'data', 'filming_tracking'), orderBy('createdAt', 'desc'));
     const unsub = onSnapshot(q, (snap) => {
-      let list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const cleanName = (val) => {
+        if (typeof val !== 'string') return val;
+        return val
+          .split(',')
+          .map(s => s.trim())
+          .filter(s => s && s !== 'Gülnur Köse')
+          .join(', ');
+      };
+
+      let list = snap.docs.map(d => {
+        const raw = d.data();
+        const cleaned = {};
+        Object.keys(raw).forEach(k => {
+          cleaned[k] = cleanName(raw[k]);
+        });
+        return { id: d.id, ...cleaned };
+      });
+
       list.sort((a, b) => {
         if (a.cekimDurumu === 'Bitti' && b.cekimDurumu !== 'Bitti') return 1;
         if (a.cekimDurumu !== 'Bitti' && b.cekimDurumu === 'Bitti') return -1;
