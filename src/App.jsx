@@ -1174,7 +1174,42 @@ const DashboardPage = ({ currentUser }) => {
   const [filmData, setFilmData] = useState([]);
   const [editData, setEditData] = useState([]);
   const [instructorData, setInstructorData] = useState([]);
+const [instructorData, setInstructorData] = useState([]);
 
+  const [stageColWidths, setStageColWidths] = useState({
+    egitim: 320,
+    egitmen: 160,
+    durum: 140,
+    icerikCalismaGunu: 135,
+    icerikHafta: 135,
+    cekimCalismaGunu: 135,
+    cekimHafta: 135,
+    montajGun: 120,
+    montajHafta: 120,
+  });
+
+  const startResizeStageCol = (e, colKey) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startWidth = stageColWidths[colKey] || 150;
+
+    const onMouseMove = (moveEvent) => {
+      const newWidth = Math.max(80, startWidth + (moveEvent.clientX - startX));
+      setStageColWidths(prev => ({ ...prev, [colKey]: newWidth }));
+    };
+
+    const onMouseUp = () => {
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+    };
+
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  };
+
+  useEffect(() => {
+  
   useEffect(() => {
     if (!currentUser) return; 
     const unsub1 = onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'education_tracking'), s => setEduData(s.docs.map(d=>d.data())));
@@ -1821,24 +1856,39 @@ htmlContent += `<h2>Egitim Asama Sureleri (Gun ve Hafta)</h2><table border="1"><
                 </div>
 
 {/* Eğitim Aşama Süreleri (Gün & Hafta & Eğitmen Çalışma Günü) Raporu */}
-                <div className="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col max-h-[420px]">
+                <div className="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col max-h-[460px]">
                     <div className="p-3 border-b border-gray-100 bg-gray-50 rounded-t-xl flex justify-between items-center">
                         <h3 className="text-sm font-bold text-gray-800">Eğitim Aşama Süreleri (Gün & Hafta)</h3>
-                        <span className="text-xs text-gray-500">{stageDurations.length} Kayıt</span>
+                        <span className="text-xs text-gray-500">{stageDurations.length} Kayıt (Sütun kenarlarından genişlik ayarlanabilir)</span>
                     </div>
                     <div className="flex-1 overflow-auto p-2">
-                        <table className="w-full text-left text-xs border-collapse">
+                        <table className="w-full text-left text-xs border-collapse table-fixed">
                             <thead className="sticky top-0 bg-white z-10">
-                                <tr className="border-b text-gray-600">
-                                    <th className="py-2 px-2 font-semibold">Eğitim Adı</th>
-                                    <th className="py-2 px-2 font-semibold">Eğitmen</th>
-                                    <th className="py-2 px-2 font-semibold">Mevcut Durum</th>
-                                    <th className="py-2 px-2 font-semibold text-center">Eğitmen Çalışma Günü (İçerik)</th>
-                                    <th className="py-2 px-2 font-semibold text-center">İçerik Hazırlanma Süresi (Hafta)</th>
-                                    <th className="py-2 px-2 font-semibold text-center">Eğitmen Çalışma Günü (Çekim)</th>
-                                    <th className="py-2 px-2 font-semibold text-center">Çekim Süresi (Hafta)</th>
-                                    <th className="py-2 px-2 font-semibold text-center">Montaj Süresi (Gün)</th>
-                                    <th className="py-2 px-2 font-semibold text-center">Montaj Süresi (Hafta)</th>
+                                <tr className="border-b text-gray-600 select-none">
+                                    {[
+                                      { key: 'egitim', label: 'Eğitim Adı', align: 'text-left' },
+                                      { key: 'egitmen', label: 'Eğitmen', align: 'text-left' },
+                                      { key: 'durum', label: 'Mevcut Durum', align: 'text-left' },
+                                      { key: 'icerikCalismaGunu', label: 'Eğitmen Çalışma Günü (İçerik)', align: 'text-center' },
+                                      { key: 'icerikHafta', label: 'İçerik Hazırlanma Süresi (Hafta)', align: 'text-center' },
+                                      { key: 'cekimCalismaGunu', label: 'Eğitmen Çalışma Günü (Çekim)', align: 'text-center' },
+                                      { key: 'cekimHafta', label: 'Çekim Süresi (Hafta)', align: 'text-center' },
+                                      { key: 'montajGun', label: 'Montaj Süresi (Gün)', align: 'text-center' },
+                                      { key: 'montajHafta', label: 'Montaj Süresi (Hafta)', align: 'text-center' },
+                                    ].map(col => (
+                                      <th
+                                        key={col.key}
+                                        style={{ width: `${stageColWidths[col.key]}px`, minWidth: `${stageColWidths[col.key]}px` }}
+                                        className={`relative py-2 px-2 font-semibold border-r border-gray-100 last:border-r-0 ${col.align}`}
+                                      >
+                                        <span className="block pr-2">{col.label}</span>
+                                        <div
+                                          onMouseDown={(e) => startResizeStageCol(e, col.key)}
+                                          className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize hover:bg-indigo-400 active:bg-indigo-600 transition-colors"
+                                          title="Sütun genişliğini sürükleyerek ayarlayın"
+                                        />
+                                      </th>
+                                    ))}
                                 </tr>
                             </thead>
                             <tbody>
@@ -1853,10 +1903,10 @@ htmlContent += `<h2>Egitim Asama Sureleri (Gun ve Hafta)</h2><table border="1"><
                                                     : 'border-gray-50 hover:bg-gray-50'
                                             }`}
                                         >
-                                            <td className="py-2 px-2 font-medium max-w-[200px] truncate" title={item.egitim}>{item.egitim}</td>
-                                            <td className="py-2 px-2">{item.egitmen}</td>
+                                            <td className="py-2 px-2 font-medium break-words whitespace-normal" title={item.egitim}>{item.egitim}</td>
+                                            <td className="py-2 px-2 break-words whitespace-normal">{item.egitmen}</td>
                                             <td className="py-2 px-2">
-                                                <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                                <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold ${
                                                     isPublished ? 'bg-green-200 text-green-900' : 'bg-slate-100 text-slate-700'
                                                 }`}>
                                                     {item.durum}
