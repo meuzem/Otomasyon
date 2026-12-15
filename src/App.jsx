@@ -103,8 +103,8 @@ const LOOKUPS = {
     'İYS Aşamasında', 'ÖYS Aşamasında', 'Animasyon Programı Bekliyor', 'Eğitmen Ayrıldı'
   ],
   MONTAJ_SORUMLUSU: ['Ayşe Nur Yazıcı', 'Hasan Taşdemir', 'Hatice Yıkılmaz', 'Cihan Çimen'],
-  CEKIM_SORUMLUSU: ['Sadi Demirci', 'Soner Ulu'],
-  CEKIM_YAPANLAR_LISTESI: ['Sadi Demirci', 'Soner Ulu'],
+  CEKIM_SORUMLUSU: ['Gülnur Kılıç', 'Sadi Demirci', 'Soner Ulu'],
+  CEKIM_YAPANLAR_LISTESI: ['Gülnur Kılıç','Sadi Demirci', 'Soner Ulu'],
   EVET_HAYIR: ['Yapıldı', 'Yapılmadı'],
   TAMAMLANDI_DURUMU: ['Tamamlandı', 'Tamamlanmadı'],
   CEKIM_DURUMU: ['Başlamadı', 'Devam Ediyor', 'Tekrar Çekim', 'Tamamlandı', 'Bitti'],
