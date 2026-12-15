@@ -686,8 +686,21 @@ const EducationPage = ({ currentUser }) => {
              kaynak: 'GoogleSheets'
         };
 
-        const existingDoc = existingDocs[egitimAdi.toLowerCase()];
+   const existingDoc = existingDocs[egitimAdi.toLowerCase()];
         if (existingDoc) {
+           const prevData = existingDoc.data();
+           const todayStr = new Date().toISOString().slice(0, 10);
+           if (prevData.durum !== recordData.durum) {
+             if (prevData.durum === 'Eğitmen İçerik Hazırlıyor' && !prevData.icerikDurumBitis) {
+               recordData.icerikDurumBitis = todayStr;
+             }
+             if ((prevData.durum === 'Çekimde' || prevData.durum === 'Ekran Çekiminde') && !prevData.cekimDurumBitis) {
+               recordData.cekimDurumBitis = todayStr;
+             }
+             if (prevData.durum === 'Montajda' && !prevData.montajDurumBitis) {
+               recordData.montajDurumBitis = todayStr;
+             }
+           }
            batch.update(existingDoc.ref, recordData);
         } else {
            recordData.createdAt = serverTimestamp();
@@ -1009,9 +1022,25 @@ const InstructorPage = ({ currentUser }) => {
     const handleAdd = async (form) => {
         await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'instructor_management'), { ...form, createdAt: serverTimestamp() });
     };
-    const handleUpdate = async (id, form) => {
-        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'instructor_management', id), form);
-    };
+   const handleUpdate = async (id, form) => {
+    const existing = data.find(d => d.id === id);
+    const updatedForm = { ...form };
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    if (existing && existing.durum !== updatedForm.durum) {
+      if (existing.durum === 'Eğitmen İçerik Hazırlıyor' && !updatedForm.icerikDurumBitis) {
+        updatedForm.icerikDurumBitis = todayStr;
+      }
+      if ((existing.durum === 'Çekimde' || existing.durum === 'Ekran Çekiminde') && !updatedForm.cekimDurumBitis) {
+        updatedForm.cekimDurumBitis = todayStr;
+      }
+      if (existing.durum === 'Montajda' && !updatedForm.montajDurumBitis) {
+        updatedForm.montajDurumBitis = todayStr;
+      }
+    }
+
+    await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'education_tracking', id), updatedForm);
+  };
     const handleDelete = async (id) => {
         if(window.confirm('Bu kaydı silmek istediğinize emin misiniz?')) {
             await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'instructor_management', id));
@@ -1101,8 +1130,17 @@ const DashboardPage = ({ currentUser }) => {
   const activeEduData = useMemo(() => eduData.filter(d => !EXCLUDED_STATUSES.includes(d.durum)), [eduData]);
 
   // --- 1. TAB: GENEL ÖZET VERİLERİ ---
-  const inFilmingStatuses = ['Çekimde', 'Çekim Revize', 'Ekran Çekiminde'];
-  const inFilming = activeEduData.filter(d => inFilmingStatuses.includes(d.durum)).length;
+  // Çekim Takipten eğitim adına göre tekilleştirilmiş (büyük/küçük harf duyarsız) ve Bitti olmayan çekim sayısı
+  const inFilming = useMemo(() => {
+    const uniqueCourses = new Set();
+    filmData.forEach(item => {
+      if (item.cekimDurumu === 'Bitti') return;
+      const name = item.egitimAdi?.trim().toLocaleLowerCase('tr-TR');
+      if (name) uniqueCourses.add(name);
+    });
+    return uniqueCourses.size;
+  }, [filmData]);
+
   const inEditing = editData.filter(d => d.montajDurumu !== 'Bitti').length;
   const published = activeEduData.filter(d => d.durum === 'Yayında').length;
   
@@ -1128,7 +1166,7 @@ const DashboardPage = ({ currentUser }) => {
       backgroundColor: ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#64748b'],
       borderWidth: 1,
     }]
-};
+  };
 
   const barData = {
     labels: ['Çekimde', 'Montajda', 'Yayında', 'Hazırlanan'],
@@ -1142,6 +1180,68 @@ const DashboardPage = ({ currentUser }) => {
   // --- 2. TAB: DETAYLI RAPORLAR VERİLERİ ---
   const cekimBekleyenler = useMemo(() => activeEduData.filter(d => d.durum === 'Çekim Bekliyor'), [activeEduData]);
   const montajBekleyenler = useMemo(() => activeEduData.filter(d => d.durum === 'Montaj Sırasında'), [activeEduData]);
+
+  // Aşama Süreleri Hesaplama (Gün)
+  const stageDurations = useMemo(() => {
+    const calcDays = (startStr, endStr) => {
+      if (!startStr) return null;
+      const start = new Date(startStr);
+      if (isNaN(start.getTime())) return null;
+      const end = endStr ? new Date(endStr) : new Date();
+      if (isNaN(end.getTime())) return null;
+      start.setHours(0, 0, 0, 0);
+      end.setHours(0, 0, 0, 0);
+      const diff = Math.floor((end - start) / (1000 * 60 * 60 * 24));
+      return diff >= 0 ? diff : 0;
+    };
+
+    return activeEduData
+      .map(d => {
+        // 1. İçerik Hazırlanma Süresi: Eğitmen İçerik Hazırlıyor iken say, durum değiştiğinde bitir
+        let icerikGun = null;
+        if (d.icerikBaslama) {
+          if (d.durum === 'Eğitmen İçerik Hazırlıyor') {
+            icerikGun = calcDays(d.icerikBaslama, null);
+          } else if (d.icerikDurumBitis || d.cekimBaslama) {
+            icerikGun = calcDays(d.icerikBaslama, d.icerikDurumBitis || d.cekimBaslama);
+          }
+        }
+
+        // 2. Çekim Süresi (Çekimde veya Ekran Çekiminde): ÇEKİM BAŞLAMA TARİHİnden itibaren say, durum değiştiğinde bitir
+        let cekimGun = null;
+        let cekimTuru = null;
+        if (d.cekimBaslama) {
+          if (d.durum === 'Çekimde' || d.durum === 'Ekran Çekiminde') {
+            cekimGun = calcDays(d.cekimBaslama, null);
+            cekimTuru = d.durum;
+          } else if (d.cekimDurumBitis || d.montajBaslama) {
+            cekimGun = calcDays(d.cekimBaslama, d.cekimDurumBitis || d.montajBaslama);
+            cekimTuru = 'Tamamlandı';
+          }
+        }
+
+        // 3. Montaj Süresi: Montajda iken MONTAJ BAŞLAMA TARİHİnden itibaren say, durum değiştiğinde bitir
+        let montajGun = null;
+        if (d.montajBaslama) {
+          if (d.durum === 'Montajda') {
+            montajGun = calcDays(d.montajBaslama, null);
+          } else if (d.montajDurumBitis || d.yayinTarihi) {
+            montajGun = calcDays(d.montajBaslama, d.montajDurumBitis || d.yayinTarihi);
+          }
+        }
+
+        return {
+          egitim: d.egitim || '-',
+          egitmen: d.egitmen || '-',
+          durum: d.durum || '-',
+          icerikGun,
+          cekimGun,
+          cekimTuru,
+          montajGun
+        };
+      })
+      .filter(item => item.icerikGun !== null || item.cekimGun !== null || item.montajGun !== null);
+  }, [activeEduData]);
   
   const egitmenCounts = useMemo(() => {
       const counts = {};
@@ -1205,6 +1305,12 @@ const DashboardPage = ({ currentUser }) => {
         });
         htmlContent += `</table>`;
     } else {
+        htmlContent += `<h2>Asama Sureleri Raporu (Gun)</h2><table border="1"><tr><th>Egitim Adi</th><th>Egitmen</th><th>Mevcut Durum</th><th>Icerik Hazirlanma Suresi (Gun)</th><th>Cekim Suresi (Gun) - Cekimde / Ekran Cekiminde</th><th>Montaj Suresi (Gun)</th></tr>`;
+        stageDurations.forEach(item => {
+            htmlContent += `<tr><td>${item.egitim}</td><td>${item.egitmen}</td><td>${item.durum}</td><td>${item.icerikGun !== null ? item.icerikGun : '-'}</td><td>${item.cekimGun !== null ? `${item.cekimGun} (${item.cekimTuru})` : '-'}</td><td>${item.montajGun !== null ? item.montajGun : '-'}</td></tr>`;
+        });
+        htmlContent += `</table><br/>`;
+
         htmlContent += `<h2>Bekleyen Egitimler Listesi</h2><table border="1"><tr><th>Egitim Adi</th><th>Egitmen</th><th>Asama</th></tr>`;
         [...cekimBekleyenler, ...montajBekleyenler].forEach(item => {
             htmlContent += `<tr><td>${item.egitim}</td><td>${item.egitmen || '-'}</td><td>${item.durum}</td></tr>`;
@@ -1332,6 +1438,61 @@ const DashboardPage = ({ currentUser }) => {
                     </div>
                     <Clock size={32} className="text-blue-200" />
                   </div>
+                </div>
+
+                {/* Aşama Süreleri (Gün) Raporu */}
+                <div className="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col max-h-[380px]">
+                    <div className="p-3 border-b border-gray-100 bg-gray-50 rounded-t-xl flex justify-between items-center">
+                        <h3 className="text-sm font-bold text-gray-800">Eğitim Aşama Süreleri (Gün)</h3>
+                        <span className="text-xs text-gray-500">{stageDurations.length} Kayıt</span>
+                    </div>
+                    <div className="flex-1 overflow-auto p-2">
+                        <table className="w-full text-left text-xs border-collapse">
+                            <thead className="sticky top-0 bg-white">
+                                <tr className="border-b text-gray-600">
+                                    <th className="py-2 px-2 font-semibold">Eğitim Adı</th>
+                                    <th className="py-2 px-2 font-semibold">Eğitmen</th>
+                                    <th className="py-2 px-2 font-semibold">Mevcut Durum</th>
+                                    <th className="py-2 px-2 font-semibold text-center">İçerik Hazırlanma Süresi (Gün)</th>
+                                    <th className="py-2 px-2 font-semibold text-center">Çekim Süresi (Gün) [Çekimde / Ekran Çekiminde]</th>
+                                    <th className="py-2 px-2 font-semibold text-center">Montaj Süresi (Gün)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {stageDurations.map((item, idx) => (
+                                    <tr key={idx} className="border-b border-gray-50 hover:bg-gray-50">
+                                        <td className="py-2 px-2 font-medium text-gray-800 max-w-[200px] truncate" title={item.egitim}>{item.egitim}</td>
+                                        <td className="py-2 px-2 text-gray-600">{item.egitmen}</td>
+                                        <td className="py-2 px-2">
+                                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                                                {item.durum}
+                                            </span>
+                                        </td>
+                                        <td className="py-2 px-2 text-center">
+                                            {item.icerikGun !== null ? (
+                                                <span className="bg-amber-100 text-amber-800 py-0.5 px-2 rounded-full font-bold">{item.icerikGun} gün</span>
+                                            ) : '-'}
+                                        </td>
+                                        <td className="py-2 px-2 text-center">
+                                            {item.cekimGun !== null ? (
+                                                <span className="bg-orange-100 text-orange-800 py-0.5 px-2 rounded-full font-bold" title={item.cekimTuru}>
+                                                    {item.cekimGun} gün ({item.cekimTuru})
+                                                </span>
+                                            ) : '-'}
+                                        </td>
+                                        <td className="py-2 px-2 text-center">
+                                            {item.montajGun !== null ? (
+                                                <span className="bg-purple-100 text-purple-800 py-0.5 px-2 rounded-full font-bold">{item.montajGun} gün</span>
+                                            ) : '-'}
+                                        </td>
+                                    </tr>
+                                ))}
+                                {stageDurations.length === 0 && (
+                                    <tr><td colSpan="6" className="text-center py-4 text-gray-400">Tarih bilgisi girilmiş kayıt bulunamadı</td></tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
 
                 {/* Listeler (İki Kolon) */}
