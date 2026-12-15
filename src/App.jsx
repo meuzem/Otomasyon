@@ -1198,31 +1198,54 @@ const DashboardPage = ({ currentUser }) => {
   // Aşama Süreleri Hesaplama (Gün)
 // Aşama Süreleri Hesaplama (Gün)
   const stageDurations = useMemo(() => {
+    const parseAnyDate = (val) => {
+      if (!val) return null;
+      const str = String(val).trim();
+      const trMatch = str.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+      if (trMatch) {
+        return new Date(Number(trMatch[3]), Number(trMatch[2]) - 1, Number(trMatch[1]));
+      }
+      const d = new Date(str);
+      return isNaN(d.getTime()) ? null : d;
+    };
+
     const calcDays = (startStr, endStr) => {
-      if (!startStr) return null;
-      const start = new Date(startStr);
-      if (isNaN(start.getTime())) return null;
-      const end = endStr ? new Date(endStr) : new Date();
-      if (isNaN(end.getTime())) return null;
+      const start = parseAnyDate(startStr);
+      if (!start) return null;
+      const end = endStr ? parseAnyDate(endStr) : new Date();
+      if (!end) return null;
       start.setHours(0, 0, 0, 0);
       end.setHours(0, 0, 0, 0);
       const diff = Math.floor((end - start) / (1000 * 60 * 60 * 24));
       return diff >= 0 ? diff : 0;
     };
 
-    // Çekim Takip kayıtlarını eğitim adına göre (küçük/büyük harf duyarsız) grupla
+    const normalizeTitle = (title) => {
+      if (!title) return '';
+      return String(title)
+        .replace(/[\u00A0\u200B-\u200D\uFEFF]/g, ' ')
+        .toLocaleLowerCase('tr-TR')
+        .replace(/â/g, 'a')
+        .replace(/î/g, 'i')
+        .replace(/û/g, 'u')
+        .replace(/[:\-–—_/.,()]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    };
+
+    // Çekim Takip kayıtlarını eğitim adına göre grupla
     const filmingByCourse = {};
     filmData.forEach(f => {
-      const key = f.egitimAdi?.trim().toLocaleLowerCase('tr-TR');
+      const key = normalizeTitle(f.egitimAdi);
       if (!key) return;
       if (!filmingByCourse[key]) filmingByCourse[key] = [];
       filmingByCourse[key].push(f);
     });
 
-    // Montaj Takip kayıtlarını eğitim adına göre (küçük/büyük harf duyarsız) grupla
+    // Montaj Takip kayıtlarını eğitim adına göre grupla
     const editingByCourse = {};
     editData.forEach(e => {
-      const key = e.egitimAdi?.trim().toLocaleLowerCase('tr-TR');
+      const key = normalizeTitle(e.egitimAdi);
       if (!key) return;
       if (!editingByCourse[key]) editingByCourse[key] = [];
       editingByCourse[key].push(e);
@@ -1230,7 +1253,7 @@ const DashboardPage = ({ currentUser }) => {
 
     return activeEduData
       .map(d => {
-        const courseKey = d.egitim?.trim().toLocaleLowerCase('tr-TR');
+        const courseKey = normalizeTitle(d.egitim);
         const matchedFilms = courseKey ? (filmingByCourse[courseKey] || []) : [];
         const matchedEdits = courseKey ? (editingByCourse[courseKey] || []) : [];
 
@@ -1288,12 +1311,16 @@ const DashboardPage = ({ currentUser }) => {
         }
 
         // 3. Montaj Süresi (Gün):
-        // Yayında olan eğitimler için Montaj Takip sayfasındaki montajBaslama ve montajBitis tarihlerinden hesapla
+        // Montaj Takip sayfasında kaydı ve montajBitis tarihi varsa doğrudan montajBaslama - montajBitis arasını hesapla
         let montajGun = null;
-        if (d.durum === 'Yayında') {
-          const editWithDates = matchedEdits.find(e => e.montajBaslama && e.montajBitis) || matchedEdits.find(e => e.montajBaslama);
-          if (editWithDates) {
-            montajGun = calcDays(editWithDates.montajBaslama, editWithDates.montajBitis || d.yayinTarihi || null);
+        const editFinished = matchedEdits.find(e => e.montajBaslama && e.montajBitis);
+        const editActive = matchedEdits.find(e => e.montajBaslama);
+
+        if (editFinished) {
+          montajGun = calcDays(editFinished.montajBaslama, editFinished.montajBitis);
+        } else if (d.durum === 'Yayında') {
+          if (editActive) {
+            montajGun = calcDays(editActive.montajBaslama, editActive.montajBitis || d.yayinTarihi || null);
           } else if (d.montajBaslama) {
             montajGun = calcDays(d.montajBaslama, d.montajDurumBitis || d.yayinTarihi || null);
           }
