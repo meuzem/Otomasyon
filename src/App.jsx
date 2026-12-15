@@ -1228,34 +1228,41 @@ const DashboardPage = ({ currentUser }) => {
         .replace(/â/g, 'a')
         .replace(/î/g, 'i')
         .replace(/û/g, 'u')
-        .replace(/[:\-–—_/.,()]+/g, ' ')
+        .replace(/ı/g, 'i')
+        .replace(/ğ/g, 'g')
+        .replace(/ü/g, 'u')
+        .replace(/ş/g, 's')
+        .replace(/ö/g, 'o')
+        .replace(/ç/g, 'c')
+        .replace(/[^a-z0-9\s]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
     };
 
-    // Çekim Takip kayıtlarını eğitim adına göre grupla
-    const filmingByCourse = {};
-    filmData.forEach(f => {
-      const key = normalizeTitle(f.egitimAdi);
-      if (!key) return;
-      if (!filmingByCourse[key]) filmingByCourse[key] = [];
-      filmingByCourse[key].push(f);
-    });
-
-    // Montaj Takip kayıtlarını eğitim adına göre grupla
-    const editingByCourse = {};
-    editData.forEach(e => {
-      const key = normalizeTitle(e.egitimAdi);
-      if (!key) return;
-      if (!editingByCourse[key]) editingByCourse[key] = [];
-      editingByCourse[key].push(e);
-    });
-
     return activeEduData
       .map(d => {
         const courseKey = normalizeTitle(d.egitim);
-        const matchedFilms = courseKey ? (filmingByCourse[courseKey] || []) : [];
-        const matchedEdits = courseKey ? (editingByCourse[courseKey] || []) : [];
+        const instructorKey = normalizeTitle(d.egitmen);
+
+        // Çekim Takip eşleştirmesi
+        const matchedFilms = courseKey
+          ? filmData.filter(f => {
+              const fKey = normalizeTitle(f.egitimAdi || f.egitim);
+              return fKey && (fKey === courseKey || fKey.includes(courseKey) || courseKey.includes(fKey));
+            })
+          : [];
+
+        // Montaj Takip eşleştirmesi
+        const matchedEdits = courseKey
+          ? editData.filter(e => {
+              const eKey = normalizeTitle(e.egitimAdi || e.egitim);
+              if (!eKey) return false;
+              const titleMatch = eKey === courseKey || eKey.includes(courseKey) || courseKey.includes(eKey);
+              if (!titleMatch) return false;
+              const eInst = normalizeTitle(e.egitmen);
+              return !instructorKey || !eInst || eInst === instructorKey;
+            })
+          : [];
 
         // 1. İçerik Hazırlanma Süresi (Gün): Eğitim Takip sayfasındaki İÇERİK BAŞLAMA TARİHİ baz alınır
         let icerikGun = null;
@@ -1310,25 +1317,17 @@ const DashboardPage = ({ currentUser }) => {
           cekimTuru = 'Çekimde';
         }
 
-        // 3. Montaj Süresi (Gün):
-        // Montaj Takip sayfasında kaydı ve montajBitis tarihi varsa doğrudan montajBaslama - montajBitis arasını hesapla
+        // 3. Montaj Süresi (Gün): SADECE Montaj Takip sayfasından alınır
         let montajGun = null;
-        const editFinished = matchedEdits.find(e => e.montajBaslama && e.montajBitis);
-        const editActive = matchedEdits.find(e => e.montajBaslama);
+        const editRecord =
+          matchedEdits.find(e => e.montajBaslama && e.montajBitis) ||
+          matchedEdits.find(e => e.montajBaslama);
 
-        if (editFinished) {
-          montajGun = calcDays(editFinished.montajBaslama, editFinished.montajBitis);
-        } else if (d.durum === 'Yayında') {
-          if (editActive) {
-            montajGun = calcDays(editActive.montajBaslama, editActive.montajBitis || d.yayinTarihi || null);
-          } else if (d.montajBaslama) {
-            montajGun = calcDays(d.montajBaslama, d.montajDurumBitis || d.yayinTarihi || null);
-          }
-        } else if (d.montajBaslama) {
-          if (d.durum === 'Montajda') {
-            montajGun = calcDays(d.montajBaslama, null);
-          } else if (d.montajDurumBitis || d.yayinTarihi) {
-            montajGun = calcDays(d.montajBaslama, d.montajDurumBitis || d.yayinTarihi);
+        if (editRecord && editRecord.montajBaslama) {
+          if (editRecord.montajBitis) {
+            montajGun = calcDays(editRecord.montajBaslama, editRecord.montajBitis);
+          } else if (editRecord.montajDurumu !== 'Bitti') {
+            montajGun = calcDays(editRecord.montajBaslama, null);
           }
         }
 
