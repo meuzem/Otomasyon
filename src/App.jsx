@@ -1220,6 +1220,14 @@ const DashboardPage = ({ currentUser }) => {
       return diff >= 0 ? diff : 0;
     };
 
+    const getSortedDates = (dates) => {
+      return dates
+        .map(raw => ({ raw, parsed: parseAnyDate(raw) }))
+        .filter(item => item.parsed !== null)
+        .sort((a, b) => a.parsed - b.parsed)
+        .map(item => item.raw);
+    };
+
     const normalizeTitle = (title) => {
       if (!title) return '';
       return String(title)
@@ -1244,21 +1252,21 @@ const DashboardPage = ({ currentUser }) => {
         const courseKey = normalizeTitle(d.egitim);
         const instructorKey = normalizeTitle(d.egitmen);
 
-        // Çekim Takip eşleştirmesi
+        // Çekim Takip eşleştirmesi (Yalnızca birebir tam eğitim adı eşleşmesi)
         const matchedFilms = courseKey
           ? filmData.filter(f => {
               const fKey = normalizeTitle(f.egitimAdi || f.egitim);
-              return fKey && (fKey === courseKey || fKey.includes(courseKey) || courseKey.includes(fKey));
+              if (!fKey || fKey !== courseKey) return false;
+              const fInst = normalizeTitle(f.egitmen);
+              return !instructorKey || !fInst || fInst === instructorKey;
             })
           : [];
 
-        // Montaj Takip eşleştirmesi
+        // Montaj Takip eşleştirmesi (Yalnızca birebir tam eğitim adı eşleşmesi)
         const matchedEdits = courseKey
           ? editData.filter(e => {
               const eKey = normalizeTitle(e.egitimAdi || e.egitim);
-              if (!eKey) return false;
-              const titleMatch = eKey === courseKey || eKey.includes(courseKey) || courseKey.includes(eKey);
-              if (!titleMatch) return false;
+              if (!eKey || eKey !== courseKey) return false;
               const eInst = normalizeTitle(e.egitmen);
               return !instructorKey || !eInst || eInst === instructorKey;
             })
@@ -1278,43 +1286,38 @@ const DashboardPage = ({ currentUser }) => {
         let cekimGun = null;
         let cekimTuru = null;
 
-        // A) Ekran Çekiminde olanlar için montaj başlama tarihine kadar olan süreyi hesapla
-        if (d.durum === 'Ekran Çekiminde' || (!matchedFilms.length && d.cekimBaslama && d.durum !== 'Çekimde')) {
-          if (d.cekimBaslama) {
-            if (d.durum === 'Ekran Çekiminde') {
-              cekimGun = calcDays(d.cekimBaslama, d.montajBaslama || null);
-              cekimTuru = 'Ekran Çekiminde';
-            } else if (d.montajBaslama || d.cekimDurumBitis) {
-              cekimGun = calcDays(d.cekimBaslama, d.montajBaslama || d.cekimDurumBitis);
-              cekimTuru = 'Ekran Çekimi';
-            }
-          }
-        }
-
-        // B) Çekimde olanlar / Çekim Takip kaydı bulunanlar için Çekim Takip sayfasından çekim başlama ve Bitti ise çekim bitiş tarihini al
         if (matchedFilms.length > 0) {
-          const startDates = matchedFilms
-            .map(f => f.cekimBaslama)
-            .filter(Boolean)
-            .sort();
-          const filmStart = startDates[0] || d.cekimBaslama;
+          // Çekim Takip sayfasında birebir eşleşen kayıt varsa (Stüdyo Çekimi)
+          const sortedStarts = getSortedDates(matchedFilms.map(f => f.cekimBaslama));
+          const filmStart = sortedStarts[0] || null;
+          const finishedRecords = matchedFilms.filter(f => f.cekimDurumu === 'Bitti');
 
-          const finishedRecord = matchedFilms.find(f => f.cekimDurumu === 'Bitti');
-          if (filmStart) {
-            if (finishedRecord && finishedRecord.cekimBitis) {
-              cekimGun = calcDays(filmStart, finishedRecord.cekimBitis);
+          if (finishedRecords.length > 0) {
+            const finishedEndDates = getSortedDates(finishedRecords.map(f => f.cekimBitis));
+            const allEndDates = getSortedDates(matchedFilms.map(f => f.cekimBitis));
+            const filmEnd = finishedEndDates[finishedEndDates.length - 1] || allEndDates[allEndDates.length - 1] || null;
+
+            if (filmStart && filmEnd) {
+              cekimGun = calcDays(filmStart, filmEnd);
               cekimTuru = 'Bitti';
-            } else if (finishedRecord && d.cekimDurumBitis) {
-              cekimGun = calcDays(filmStart, d.cekimDurumBitis);
-              cekimTuru = 'Bitti';
-            } else {
-              cekimGun = calcDays(filmStart, null);
-              cekimTuru = 'Çekimde';
             }
+          } else if (filmStart) {
+            cekimGun = calcDays(filmStart, null);
+            cekimTuru = 'Çekimde';
           }
-        } else if (d.durum === 'Çekimde' && d.cekimBaslama && cekimGun === null) {
-          cekimGun = calcDays(d.cekimBaslama, null);
-          cekimTuru = 'Çekimde';
+        } else if (d.cekimBaslama) {
+          // Çekim Takip sayfasında kaydı yoksa (Ekran Çekimi):
+          // Eğitim Takip sayfasındaki ÇEKİM BAŞLAMA TARİHİnden MONTAJ BAŞLAMA TARİHİne kadar olan süreyi hesapla
+          if (d.durum === 'Ekran Çekiminde') {
+            cekimGun = calcDays(d.cekimBaslama, d.montajBaslama || null);
+            cekimTuru = 'Ekran Çekiminde';
+          } else if (d.montajBaslama || d.cekimDurumBitis) {
+            cekimGun = calcDays(d.cekimBaslama, d.montajBaslama || d.cekimDurumBitis);
+            cekimTuru = 'Ekran Çekimi';
+          } else if (d.durum === 'Çekimde') {
+            cekimGun = calcDays(d.cekimBaslama, null);
+            cekimTuru = 'Çekimde';
+          }
         }
 
         // 3. Montaj Süresi (Gün): SADECE Montaj Takip sayfasından alınır
