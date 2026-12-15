@@ -1195,9 +1195,21 @@ const DashboardPage = ({ currentUser }) => {
       return diff >= 0 ? diff : 0;
     };
 
+    // Çekim Takip kayıtlarını eğitim adına göre (küçük/büyük harf duyarsız) grupla
+    const filmingByCourse = {};
+    filmData.forEach(f => {
+      const key = f.egitimAdi?.trim().toLocaleLowerCase('tr-TR');
+      if (!key) return;
+      if (!filmingByCourse[key]) filmingByCourse[key] = [];
+      filmingByCourse[key].push(f);
+    });
+
     return activeEduData
       .map(d => {
-        // 1. İçerik Hazırlanma Süresi: Eğitmen İçerik Hazırlıyor iken say, durum değiştiğinde bitir
+        const courseKey = d.egitim?.trim().toLocaleLowerCase('tr-TR');
+        const matchedFilms = courseKey ? (filmingByCourse[courseKey] || []) : [];
+
+        // 1. İçerik Hazırlanma Süresi (Gün): Eğitim Takip sayfasındaki İÇERİK BAŞLAMA TARİHİ baz alınır
         let icerikGun = null;
         if (d.icerikBaslama) {
           if (d.durum === 'Eğitmen İçerik Hazırlıyor') {
@@ -1207,20 +1219,50 @@ const DashboardPage = ({ currentUser }) => {
           }
         }
 
-        // 2. Çekim Süresi (Çekimde veya Ekran Çekiminde): ÇEKİM BAŞLAMA TARİHİnden itibaren say, durum değiştiğinde bitir
+        // 2. Çekim Süresi (Gün)
         let cekimGun = null;
         let cekimTuru = null;
-        if (d.cekimBaslama) {
-          if (d.durum === 'Çekimde' || d.durum === 'Ekran Çekiminde') {
-            cekimGun = calcDays(d.cekimBaslama, null);
-            cekimTuru = d.durum;
-          } else if (d.cekimDurumBitis || d.montajBaslama) {
-            cekimGun = calcDays(d.cekimBaslama, d.cekimDurumBitis || d.montajBaslama);
-            cekimTuru = 'Tamamlandı';
+
+        // A) Ekran Çekiminde olanlar için montaj başlama tarihine kadar olan süreyi hesapla
+        if (d.durum === 'Ekran Çekiminde' || (!matchedFilms.length && d.cekimBaslama && d.durum !== 'Çekimde')) {
+          if (d.cekimBaslama) {
+            if (d.durum === 'Ekran Çekiminde') {
+              cekimGun = calcDays(d.cekimBaslama, d.montajBaslama || null);
+              cekimTuru = 'Ekran Çekiminde';
+            } else if (d.montajBaslama || d.cekimDurumBitis) {
+              cekimGun = calcDays(d.cekimBaslama, d.montajBaslama || d.cekimDurumBitis);
+              cekimTuru = 'Ekran Çekimi';
+            }
           }
         }
 
-        // 3. Montaj Süresi: Montajda iken MONTAJ BAŞLAMA TARİHİnden itibaren say, durum değiştiğinde bitir
+        // B) Çekimde olanlar / Çekim Takip kaydı bulunanlar için Çekim Takip sayfasından çekim başlama ve Bitti ise çekim bitiş tarihini al
+        if (matchedFilms.length > 0) {
+          const startDates = matchedFilms
+            .map(f => f.cekimBaslama)
+            .filter(Boolean)
+            .sort();
+          const filmStart = startDates[0] || d.cekimBaslama;
+
+          const finishedRecord = matchedFilms.find(f => f.cekimDurumu === 'Bitti');
+          if (filmStart) {
+            if (finishedRecord && finishedRecord.cekimBitis) {
+              cekimGun = calcDays(filmStart, finishedRecord.cekimBitis);
+              cekimTuru = 'Bitti';
+            } else if (finishedRecord && d.cekimDurumBitis) {
+              cekimGun = calcDays(filmStart, d.cekimDurumBitis);
+              cekimTuru = 'Bitti';
+            } else {
+              cekimGun = calcDays(filmStart, null);
+              cekimTuru = 'Çekimde';
+            }
+          }
+        } else if (d.durum === 'Çekimde' && d.cekimBaslama && cekimGun === null) {
+          cekimGun = calcDays(d.cekimBaslama, null);
+          cekimTuru = 'Çekimde';
+        }
+
+        // 3. Montaj Süresi (Gün): MONTAJ BAŞLAMA TARİHİnden itibaren say, durum değiştiğinde bitir
         let montajGun = null;
         if (d.montajBaslama) {
           if (d.durum === 'Montajda') {
@@ -1241,7 +1283,7 @@ const DashboardPage = ({ currentUser }) => {
         };
       })
       .filter(item => item.icerikGun !== null || item.cekimGun !== null || item.montajGun !== null);
-  }, [activeEduData]);
+  }, [activeEduData, filmData]);
   
   const egitmenCounts = useMemo(() => {
       const counts = {};
@@ -1305,12 +1347,6 @@ const DashboardPage = ({ currentUser }) => {
         });
         htmlContent += `</table>`;
     } else {
-        htmlContent += `<h2>Asama Sureleri Raporu (Gun)</h2><table border="1"><tr><th>Egitim Adi</th><th>Egitmen</th><th>Mevcut Durum</th><th>Icerik Hazirlanma Suresi (Gun)</th><th>Cekim Suresi (Gun) - Cekimde / Ekran Cekiminde</th><th>Montaj Suresi (Gun)</th></tr>`;
-        stageDurations.forEach(item => {
-            htmlContent += `<tr><td>${item.egitim}</td><td>${item.egitmen}</td><td>${item.durum}</td><td>${item.icerikGun !== null ? item.icerikGun : '-'}</td><td>${item.cekimGun !== null ? `${item.cekimGun} (${item.cekimTuru})` : '-'}</td><td>${item.montajGun !== null ? item.montajGun : '-'}</td></tr>`;
-        });
-        htmlContent += `</table><br/>`;
-
         htmlContent += `<h2>Bekleyen Egitimler Listesi</h2><table border="1"><tr><th>Egitim Adi</th><th>Egitmen</th><th>Asama</th></tr>`;
         [...cekimBekleyenler, ...montajBekleyenler].forEach(item => {
             htmlContent += `<tr><td>${item.egitim}</td><td>${item.egitmen || '-'}</td><td>${item.durum}</td></tr>`;
@@ -1332,6 +1368,12 @@ const DashboardPage = ({ currentUser }) => {
         htmlContent += `<h2>Dallara Gore Egitim Dagilimi</h2><table border="1"><tr><th>Dal Adi</th><th>Yayinda</th><th>Hazirlanan</th></tr>`;
         Object.entries(dalStats).forEach(([dal, stats]) => {
             htmlContent += `<tr><td>${dal}</td><td>${stats.yayinda}</td><td>${stats.hazirlanan}</td></tr>`;
+        });
+        htmlContent += `</table><br/>`;
+
+        htmlContent += `<h2>Egitim Asama Sureleri (Gun)</h2><table border="1"><tr><th>Egitim Adi</th><th>Egitmen</th><th>Mevcut Durum</th><th>Icerik Hazirlanma Suresi (Gun)</th><th>Cekim Suresi (Gun)</th><th>Montaj Suresi (Gun)</th></tr>`;
+        stageDurations.forEach(item => {
+            htmlContent += `<tr><td>${item.egitim}</td><td>${item.egitmen}</td><td>${item.durum}</td><td>${item.icerikGun !== null ? item.icerikGun : '-'}</td><td>${item.cekimGun !== null ? `${item.cekimGun} (${item.cekimTuru})` : '-'}</td><td>${item.montajGun !== null ? item.montajGun : '-'}</td></tr>`;
         });
         htmlContent += `</table>`;
     }
@@ -1440,61 +1482,6 @@ const DashboardPage = ({ currentUser }) => {
                   </div>
                 </div>
 
-                {/* Aşama Süreleri (Gün) Raporu */}
-                <div className="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col max-h-[380px]">
-                    <div className="p-3 border-b border-gray-100 bg-gray-50 rounded-t-xl flex justify-between items-center">
-                        <h3 className="text-sm font-bold text-gray-800">Eğitim Aşama Süreleri (Gün)</h3>
-                        <span className="text-xs text-gray-500">{stageDurations.length} Kayıt</span>
-                    </div>
-                    <div className="flex-1 overflow-auto p-2">
-                        <table className="w-full text-left text-xs border-collapse">
-                            <thead className="sticky top-0 bg-white">
-                                <tr className="border-b text-gray-600">
-                                    <th className="py-2 px-2 font-semibold">Eğitim Adı</th>
-                                    <th className="py-2 px-2 font-semibold">Eğitmen</th>
-                                    <th className="py-2 px-2 font-semibold">Mevcut Durum</th>
-                                    <th className="py-2 px-2 font-semibold text-center">İçerik Hazırlanma Süresi (Gün)</th>
-                                    <th className="py-2 px-2 font-semibold text-center">Çekim Süresi (Gün) [Çekimde / Ekran Çekiminde]</th>
-                                    <th className="py-2 px-2 font-semibold text-center">Montaj Süresi (Gün)</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {stageDurations.map((item, idx) => (
-                                    <tr key={idx} className="border-b border-gray-50 hover:bg-gray-50">
-                                        <td className="py-2 px-2 font-medium text-gray-800 max-w-[200px] truncate" title={item.egitim}>{item.egitim}</td>
-                                        <td className="py-2 px-2 text-gray-600">{item.egitmen}</td>
-                                        <td className="py-2 px-2">
-                                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                                                {item.durum}
-                                            </span>
-                                        </td>
-                                        <td className="py-2 px-2 text-center">
-                                            {item.icerikGun !== null ? (
-                                                <span className="bg-amber-100 text-amber-800 py-0.5 px-2 rounded-full font-bold">{item.icerikGun} gün</span>
-                                            ) : '-'}
-                                        </td>
-                                        <td className="py-2 px-2 text-center">
-                                            {item.cekimGun !== null ? (
-                                                <span className="bg-orange-100 text-orange-800 py-0.5 px-2 rounded-full font-bold" title={item.cekimTuru}>
-                                                    {item.cekimGun} gün ({item.cekimTuru})
-                                                </span>
-                                            ) : '-'}
-                                        </td>
-                                        <td className="py-2 px-2 text-center">
-                                            {item.montajGun !== null ? (
-                                                <span className="bg-purple-100 text-purple-800 py-0.5 px-2 rounded-full font-bold">{item.montajGun} gün</span>
-                                            ) : '-'}
-                                        </td>
-                                    </tr>
-                                ))}
-                                {stageDurations.length === 0 && (
-                                    <tr><td colSpan="6" className="text-center py-4 text-gray-400">Tarih bilgisi girilmiş kayıt bulunamadı</td></tr>
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-
                 {/* Listeler (İki Kolon) */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     {/* Bekleyen Eğitimler Listesi */}
@@ -1589,6 +1576,61 @@ const DashboardPage = ({ currentUser }) => {
                                 </div>
                             </div>
                         ))}
+                    </div>
+                </div>
+
+                {/* Eğitim Aşama Süreleri (Gün) Raporu (En Altta) */}
+                <div className="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col max-h-[380px]">
+                    <div className="p-3 border-b border-gray-100 bg-gray-50 rounded-t-xl flex justify-between items-center">
+                        <h3 className="text-sm font-bold text-gray-800">Eğitim Aşama Süreleri (Gün)</h3>
+                        <span className="text-xs text-gray-500">{stageDurations.length} Kayıt</span>
+                    </div>
+                    <div className="flex-1 overflow-auto p-2">
+                        <table className="w-full text-left text-xs border-collapse">
+                            <thead className="sticky top-0 bg-white">
+                                <tr className="border-b text-gray-600">
+                                    <th className="py-2 px-2 font-semibold">Eğitim Adı</th>
+                                    <th className="py-2 px-2 font-semibold">Eğitmen</th>
+                                    <th className="py-2 px-2 font-semibold">Mevcut Durum</th>
+                                    <th className="py-2 px-2 font-semibold text-center">İçerik Hazırlanma Süresi (Gün)</th>
+                                    <th className="py-2 px-2 font-semibold text-center">Çekim Süresi (Gün)</th>
+                                    <th className="py-2 px-2 font-semibold text-center">Montaj Süresi (Gün)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {stageDurations.map((item, idx) => (
+                                    <tr key={idx} className="border-b border-gray-50 hover:bg-gray-50">
+                                        <td className="py-2 px-2 font-medium text-gray-800 max-w-[200px] truncate" title={item.egitim}>{item.egitim}</td>
+                                        <td className="py-2 px-2 text-gray-600">{item.egitmen}</td>
+                                        <td className="py-2 px-2">
+                                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                                                {item.durum}
+                                            </span>
+                                        </td>
+                                        <td className="py-2 px-2 text-center">
+                                            {item.icerikGun !== null ? (
+                                                <span className="bg-amber-100 text-amber-800 py-0.5 px-2 rounded-full font-bold">{item.icerikGun} gün</span>
+                                            ) : '-'}
+                                        </td>
+                                        <td className="py-2 px-2 text-center">
+                                            {item.cekimGun !== null ? (
+                                                <span className="bg-orange-100 text-orange-800 py-0.5 px-2 rounded-full font-bold" title={item.cekimTuru}>
+                                                    {item.cekimGun} gün ({item.cekimTuru})
+                                                </span>
+                                            ) : '-'}
+                                        </td>
+                                        <td className="py-2 px-2 text-center">
+                                            {item.montajGun !== null ? (
+                                                <span className="bg-purple-100 text-purple-800 py-0.5 px-2 rounded-full font-bold">{item.montajGun} gün</span>
+                                            ) : '-'}
+                                        </td>
+                                    </tr>
+                                ))}
+                                {stageDurations.length === 0 && (
+                                    <tr><td colSpan="6" className="text-center py-4 text-gray-400">Tarih bilgisi girilmiş kayıt bulunamadı</td></tr>
+                                )}
+                            </tbody>
+                        </table>
                     </div>
                 </div>
 
