@@ -1253,16 +1253,24 @@ const DashboardPage = ({ currentUser }) => {
         .trim();
     };
 
+    const isTitleMatch = (a, b) => {
+      if (!a || !b) return false;
+      if (a === b) return true;
+      if (a.length >= 8 && b.includes(a)) return true;
+      if (b.length >= 8 && a.includes(b)) return true;
+      return false;
+    };
+
     return activeEduData
       .map(d => {
         const courseKey = normalizeTitle(d.egitim);
         const instructorKey = normalizeTitle(d.egitmen);
 
-        // Çekim Takip eşleştirmesi (Stüdyo çekimleri)
+        // Çekim Takip eşleştirmesi
         const matchedFilms = courseKey
           ? filmData.filter(f => {
               const fKey = normalizeTitle(f.egitimAdi || f.egitim);
-              if (!fKey || fKey !== courseKey) return false;
+              if (!isTitleMatch(fKey, courseKey)) return false;
               const fInst = normalizeTitle(f.egitmen);
               return !instructorKey || !fInst || fInst === instructorKey;
             })
@@ -1272,7 +1280,7 @@ const DashboardPage = ({ currentUser }) => {
         const matchedEdits = courseKey
           ? editData.filter(e => {
               const eKey = normalizeTitle(e.egitimAdi || e.egitim);
-              if (!eKey || eKey !== courseKey) return false;
+              if (!isTitleMatch(eKey, courseKey)) return false;
               const eInst = normalizeTitle(e.egitmen);
               return !instructorKey || !eInst || eInst === instructorKey;
             })
@@ -1293,7 +1301,7 @@ const DashboardPage = ({ currentUser }) => {
         let cekimTuru = null;
 
         if (matchedFilms.length > 0) {
-          // A) Stüdyo çekimi: Çekim Takip sayfasından başlama ve Bitti ise bitiş tarihi alınır
+          // A) Çekim Takip sayfasında kaydı varsa: en erken çekim başlama ve Bitti ise çekim bitiş tarihi
           const sortedStarts = getSortedDates(matchedFilms.map(f => f.cekimBaslama));
           const filmStart = sortedStarts[0] || null;
           const finishedRecords = matchedFilms.filter(f => f.cekimDurumu === 'Bitti');
@@ -1312,15 +1320,17 @@ const DashboardPage = ({ currentUser }) => {
             cekimTuru = 'Çekimde';
           }
         } else if (d.cekimBaslama) {
-          // B) Ekran çekimi (sadece Eğitim Takip tablosunda bulunur):
-          // Başlama tarihi: ÇEKİM BAŞLAMA TARİHİ (d.cekimBaslama)
-          // Bitiş tarihi: durum seçeneğinin ilk değiştiği tarih (d.ekranCekimiBitis / d.cekimDurumBitis / d.montajBaslama)
+          // B) Çekim Takip sayfasında kaydı yoksa Eğitim Takip'teki ÇEKİM BAŞLAMA TARİHİnden hesaplanır
+          // NOT: Hiçbir satıra otomatik '(Ekran Çekimi)' yazılmaz; sadece aktif 'Ekran Çekiminde' ise belirtilir
           if (d.durum === 'Ekran Çekiminde') {
             cekimGun = calcDays(d.cekimBaslama, null);
             cekimTuru = 'Ekran Çekiminde';
+          } else if (d.durum === 'Çekimde') {
+            cekimGun = calcDays(d.cekimBaslama, null);
+            cekimTuru = 'Çekimde';
           } else if (d.ekranCekimiBitis || d.cekimDurumBitis || d.montajBaslama) {
             cekimGun = calcDays(d.cekimBaslama, d.ekranCekimiBitis || d.cekimDurumBitis || d.montajBaslama);
-            cekimTuru = 'Ekran Çekimi';
+            cekimTuru = null;
           }
         }
 
