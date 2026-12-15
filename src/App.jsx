@@ -1111,3 +1111,434 @@ const DashboardPage = ({ currentUser }) => {
       backgroundColor: ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#64748b'],
       borderWidth: 1,
     }]
+};
+
+  const barData = {
+    labels: ['Çekimde', 'Montajda', 'Yayında', 'Hazırlanan'],
+    datasets: [{
+      label: 'Sayı',
+      data: [inFilming, inEditing, published, hazirlanan],
+      backgroundColor: ['#f97316', '#8b5cf6', '#22c55e', '#64748b'],
+    }]
+  };
+
+  // --- 2. TAB: DETAYLI RAPORLAR VERİLERİ ---
+  const cekimBekleyenler = useMemo(() => activeEduData.filter(d => d.durum === 'Çekim Bekliyor'), [activeEduData]);
+  const montajBekleyenler = useMemo(() => activeEduData.filter(d => d.durum === 'Montaj Sırasında'), [activeEduData]);
+  
+  const egitmenCounts = useMemo(() => {
+      const counts = {};
+      activeEduData.forEach(d => {
+          const egitmen = d.egitmen?.trim();
+          if (egitmen) counts[egitmen] = (counts[egitmen] || 0) + 1;
+      });
+      return Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  }, [activeEduData]);
+
+  const alanStats = useMemo(() => {
+      const stats = {};
+      activeEduData.forEach(d => {
+          const alan = d.alan?.trim();
+          if (!alan) return;
+          if (!stats[alan]) stats[alan] = { yayinda: 0, hazirlanan: 0 };
+          if (d.durum === 'Yayında') stats[alan].yayinda++;
+          else if (PREPARING_STATUSES.includes(d.durum)) stats[alan].hazirlanan++;
+      });
+      return stats;
+  }, [activeEduData]);
+
+  const dalStats = useMemo(() => {
+      const stats = {};
+      activeEduData.forEach(d => {
+          const dal = d.dal?.trim();
+          if (!dal) return;
+          if (!stats[dal]) stats[dal] = { yayinda: 0, hazirlanan: 0 };
+          if (d.durum === 'Yayında') stats[dal].yayinda++;
+          else if (PREPARING_STATUSES.includes(d.durum)) stats[dal].hazirlanan++;
+      });
+      return stats;
+  }, [activeEduData]);
+
+  const alanChartData = {
+      labels: Object.keys(alanStats),
+      datasets: [
+          { label: 'Yayında', data: Object.values(alanStats).map(s => s.yayinda), backgroundColor: '#22c55e' },
+          { label: 'Hazırlanan', data: Object.values(alanStats).map(s => s.hazirlanan), backgroundColor: '#f97316' }
+      ]
+  };
+
+  const dalChartData = {
+      labels: Object.keys(dalStats),
+      datasets: [
+          { label: 'Yayında', data: Object.values(dalStats).map(s => s.yayinda), backgroundColor: '#22c55e' },
+          { label: 'Hazırlanan', data: Object.values(dalStats).map(s => s.hazirlanan), backgroundColor: '#f97316' }
+      ]
+  };
+
+  // HTML formatında çoklu tablo içeren Excel Çıktısı Fonksiyonu
+  const exportDashboardToExcel = (type) => {
+    let htmlContent = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"></head><body>`;
+    
+    if (type === 'genel') {
+        htmlContent += `<h2>Genel Ozet</h2><table border="1"><tr><th>Cekimdeki Egitim</th><th>Montajdaki Egitim</th><th>Yayindaki Egitim</th><th>Hazirlanan Egitim</th></tr><tr><td>${inFilming}</td><td>${inEditing}</td><td>${published}</td><td>${hazirlanan}</td></tr></table><br/>`;
+        
+        htmlContent += `<h2>Durum Dagilimi</h2><table border="1"><tr><th>Durum</th><th>Sayi</th></tr>`;
+        Object.entries(eduStatusCounts).forEach(([k,v]) => {
+            htmlContent += `<tr><td>${k}</td><td>${v}</td></tr>`;
+        });
+        htmlContent += `</table>`;
+    } else {
+        htmlContent += `<h2>Bekleyen Egitimler Listesi</h2><table border="1"><tr><th>Egitim Adi</th><th>Egitmen</th><th>Asama</th></tr>`;
+        [...cekimBekleyenler, ...montajBekleyenler].forEach(item => {
+            htmlContent += `<tr><td>${item.egitim}</td><td>${item.egitmen || '-'}</td><td>${item.durum}</td></tr>`;
+        });
+        htmlContent += `</table><br/>`;
+
+        htmlContent += `<h2>Egitmen Performans Raporu</h2><table border="1"><tr><th>Egitmen Adi</th><th>Egitim Sayisi</th></tr>`;
+        egitmenCounts.forEach(([isim, count]) => {
+            htmlContent += `<tr><td>${isim}</td><td>${count}</td></tr>`;
+        });
+        htmlContent += `</table><br/>`;
+
+        htmlContent += `<h2>Alanlara Gore Egitim Dagilimi</h2><table border="1"><tr><th>Alan Adi</th><th>Yayinda</th><th>Hazirlanan</th></tr>`;
+        Object.entries(alanStats).forEach(([alan, stats]) => {
+            htmlContent += `<tr><td>${alan}</td><td>${stats.yayinda}</td><td>${stats.hazirlanan}</td></tr>`;
+        });
+        htmlContent += `</table><br/>`;
+
+        htmlContent += `<h2>Dallara Gore Egitim Dagilimi</h2><table border="1"><tr><th>Dal Adi</th><th>Yayinda</th><th>Hazirlanan</th></tr>`;
+        Object.entries(dalStats).forEach(([dal, stats]) => {
+            htmlContent += `<tr><td>${dal}</td><td>${stats.yayinda}</td><td>${stats.hazirlanan}</td></tr>`;
+        });
+        htmlContent += `</table>`;
+    }
+    
+    htmlContent += `</body></html>`;
+    
+    const blob = new Blob([htmlContent], { type: 'application/vnd.ms-excel' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Dashboard_${type}_Raporu_${new Date().toISOString().slice(0,10)}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  return (
+    <div className="flex flex-col h-full w-full bg-transparent overflow-hidden">
+      
+      {/* Üst Sekmeler ve Excel İndir Butonu */}
+      <div className="flex justify-between items-center mb-4 px-2 border-b border-gray-300 shrink-0">
+        <div className="flex gap-6">
+           <button 
+              onClick={() => setDashTab('genel')} 
+              className={`pb-2 text-sm font-bold transition-colors ${dashTab === 'genel' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'text-gray-500 hover:text-gray-700'}`}
+           >
+              Genel Özet
+           </button>
+           <button 
+              onClick={() => setDashTab('raporlar')} 
+              className={`pb-2 text-sm font-bold transition-colors ${dashTab === 'raporlar' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'text-gray-500 hover:text-gray-700'}`}
+           >
+              Detaylı Raporlar
+           </button>
+        </div>
+        <button 
+           onClick={() => exportDashboardToExcel(dashTab)} 
+           className="flex items-center gap-1.5 px-3 py-1.5 mb-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md transition-colors"
+           title="Görüntülenen sekmeye ait rapor tablolarını Excel olarak indirir"
+        >
+           <Download size={16} /> Excel İndir
+        </button>
+      </div>
+
+      {/* Yana Kaydırmalı Kapsayıcı */}
+      <div className="flex-1 relative w-full overflow-hidden">
+         <div 
+            className="absolute top-0 left-0 h-full flex transition-transform duration-500 ease-in-out w-[200%]"
+            style={{ transform: dashTab === 'genel' ? 'translateX(0)' : 'translateX(-50%)' }}
+         >
+            
+            {/* 1. SEKM: GENEL ÖZET */}
+            <div className="w-1/2 h-full overflow-y-auto custom-scrollbar px-2 pb-6">
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+                    <div className="text-gray-500 text-xs font-bold uppercase">Çekimdeki Eğitim</div>
+                    <div className="text-3xl font-bold text-orange-600 mt-1">{inFilming}</div>
+                  </div>
+                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+                    <div className="text-gray-500 text-xs font-bold uppercase">Montajdaki Eğitim</div>
+                    <div className="text-3xl font-bold text-purple-600 mt-1">{inEditing}</div>
+                  </div>
+                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+                    <div className="text-gray-500 text-xs font-bold uppercase">Yayındaki Eğitim</div>
+                    <div className="text-3xl font-bold text-green-600 mt-1">{published}</div>
+                  </div>
+                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+                    <div className="text-gray-500 text-xs font-bold uppercase">Hazırlanan Eğitim</div>
+                    <div className="text-3xl font-bold text-slate-600 mt-1">{hazirlanan}</div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 h-[400px] flex flex-col">
+                    <h3 className="text-sm font-bold text-gray-700 mb-4">Eğitim Durum Dağılımı</h3>
+                    <div className="flex-1 relative w-full">
+                      <Pie data={pieData} options={{ maintainAspectRatio: false, responsive: true }} />
+                    </div>
+                  </div>
+                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 h-[400px] flex flex-col">
+                    <h3 className="text-sm font-bold text-gray-700 mb-4">Genel İstatistikler</h3>
+                    <div className="flex-1 relative w-full">
+                      <Bar data={barData} options={{ maintainAspectRatio: false, responsive: true }} />
+                    </div>
+                  </div>
+                </div>
+            </div>
+
+            {/* 2. SEKM: DETAYLI RAPORLAR */}
+            <div className="w-1/2 h-full overflow-y-auto custom-scrollbar px-2 pb-6 space-y-6">
+                
+                {/* Bekleyen İşler Kartları */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="bg-gradient-to-br from-red-50 to-white p-4 rounded-xl shadow-sm border border-red-100 flex items-center justify-between">
+                    <div>
+                        <div className="text-red-800 text-xs font-bold uppercase">Çekim Bekleyen Eğitim</div>
+                        <div className="text-3xl font-bold text-red-600 mt-1">{cekimBekleyenler.length}</div>
+                    </div>
+                    <Clock size={32} className="text-red-200" />
+                  </div>
+                  <div className="bg-gradient-to-br from-blue-50 to-white p-4 rounded-xl shadow-sm border border-blue-100 flex items-center justify-between">
+                    <div>
+                        <div className="text-blue-800 text-xs font-bold uppercase">Montaj Bekleyen Eğitim</div>
+                        <div className="text-3xl font-bold text-blue-600 mt-1">{montajBekleyenler.length}</div>
+                    </div>
+                    <Clock size={32} className="text-blue-200" />
+                  </div>
+                </div>
+
+                {/* Listeler (İki Kolon) */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    {/* Bekleyen Eğitimler Listesi */}
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col h-[350px]">
+                        <div className="p-3 border-b border-gray-100 bg-gray-50 rounded-t-xl">
+                            <h3 className="text-sm font-bold text-gray-800">Bekleyen Eğitimler Listesi</h3>
+                        </div>
+                        <div className="flex-1 overflow-auto p-2">
+                            <table className="w-full text-left text-xs border-collapse">
+                                <thead>
+                                    <tr className="border-b text-gray-500">
+                                        <th className="py-2 px-1 font-semibold">Eğitim Adı</th>
+                                        <th className="py-2 px-1 font-semibold">Eğitmen</th>
+                                        <th className="py-2 px-1 font-semibold">Aşama</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {[...cekimBekleyenler, ...montajBekleyenler].map(item => (
+                                        <tr key={item.id} className="border-b border-gray-50 hover:bg-gray-50">
+                                            <td className="py-2 px-1 truncate max-w-[150px]" title={item.egitim}>{item.egitim}</td>
+                                            <td className="py-2 px-1 text-gray-600">{item.egitmen || '-'}</td>
+                                            <td className="py-2 px-1">
+                                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${item.durum === 'Çekim Bekliyor' ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'}`}>
+                                                    {item.durum}
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                    {cekimBekleyenler.length === 0 && montajBekleyenler.length === 0 && (
+                                        <tr><td colSpan="3" className="text-center py-4 text-gray-400">Bekleyen kayıt yok</td></tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    {/* Eğitmen Performans Raporu */}
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col h-[350px]">
+                        <div className="p-3 border-b border-gray-100 bg-gray-50 rounded-t-xl flex justify-between items-center">
+                            <h3 className="text-sm font-bold text-gray-800">Eğitmen Performans Raporu</h3>
+                            <UserCheck size={16} className="text-indigo-400" />
+                        </div>
+                        <div className="flex-1 overflow-auto p-2">
+                            <table className="w-full text-left text-xs border-collapse">
+                                <thead>
+                                    <tr className="border-b text-gray-500">
+                                        <th className="py-2 px-2 font-semibold">Eğitmen Adı</th>
+                                        <th className="py-2 px-2 font-semibold text-center w-24">Eğitim Sayısı</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {egitmenCounts.map(([isim, count]) => (
+                                        <tr key={isim} className="border-b border-gray-50 hover:bg-gray-50">
+                                            <td className="py-2 px-2 font-medium text-gray-700">{isim}</td>
+                                            <td className="py-2 px-2 text-center">
+                                                <span className="bg-indigo-100 text-indigo-800 py-0.5 px-2 rounded-full font-bold">{count}</span>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Grafikler (Alan ve Dal) */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 h-[350px] flex flex-col">
+                    <h3 className="text-sm font-bold text-gray-700 mb-4">Alanlara Göre Eğitim Dağılımı</h3>
+                    <div className="flex-1 relative w-full">
+                      <Bar data={alanChartData} options={{ maintainAspectRatio: false, responsive: true, scales: { x: { stacked: true }, y: { stacked: true } } }} />
+                    </div>
+                  </div>
+                  <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 h-[350px] flex flex-col">
+                    <h3 className="text-sm font-bold text-gray-700 mb-4">Dallara Göre Eğitim Dağılımı</h3>
+                    <div className="flex-1 relative w-full">
+                      <Bar data={dalChartData} options={{ maintainAspectRatio: false, responsive: true, scales: { x: { stacked: true }, y: { stacked: true } } }} />
+                    </div>
+                  </div>
+                </div>
+
+                {/* ALAN Raporlama Izgarası (Zorunlu Kural Uygulaması) */}
+                <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200">
+                    <h3 className="text-sm font-bold text-gray-700 mb-4">Alan Bazlı Detaylı Dağılım Raporu</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                        {Object.entries(alanStats).map(([alanAdi, stats]) => (
+                            <div key={alanAdi} className="p-3 border border-indigo-100 bg-indigo-50/30 rounded-lg shadow-sm hover:shadow-md transition-shadow">
+                                <h4 className="font-bold text-xs text-indigo-800 mb-2 border-b border-indigo-200 pb-1 h-8 overflow-hidden">{alanAdi}</h4>
+                                <div className="flex justify-between text-xs text-gray-600 mt-2">
+                                    <span className="flex flex-col items-center">Yayında <strong className="text-green-600 text-sm">{stats.yayinda}</strong></span>
+                                    <span className="flex flex-col items-center">Hazırlanan <strong className="text-orange-500 text-sm">{stats.hazirlanan}</strong></span>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+
+            </div>
+         </div>
+      </div>
+
+    </div>
+  );
+};
+
+// --- Main App Shell ---
+export default function App() {
+  const [userRole, setUserRole] = useState(null);
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [loading, setLoading] = useState(true);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState(null);
+  const [authError, setAuthError] = useState(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    const initAuth = async () => {
+      try { await signInAnonymously(auth); } 
+      catch (error) { if (isMounted) setAuthError("Bağlantı hatası. İnternet bağlantınızı kontrol edin."); }
+    };
+    initAuth();
+    const unsub = onAuthStateChanged(auth, (u) => { if (isMounted) { setFirebaseUser(u); setLoading(false); } });
+    return () => { isMounted = false; unsub(); };
+  }, []);
+
+  const handleLogin = (roleObj) => {
+    setUserRole(roleObj);
+    if (roleObj.id === 'filming') setActiveTab('filming');
+    else if (roleObj.id === 'editing') setActiveTab('editing');
+    else setActiveTab('dashboard');
+  };
+
+  const handleLogout = async () => { setUserRole(null); };
+
+  if (loading) return <div className="h-screen flex items-center justify-center text-indigo-600">Yükleniyor...</div>;
+  if (authError) return <div className="h-screen flex items-center justify-center text-red-600">{authError}</div>;
+  if (!userRole) return <Login onLogin={handleLogin} />;
+
+  const menuItems = [
+    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={20}/> },
+    { id: 'education', label: 'Eğitim Takip', icon: <BookOpen size={20}/> },
+    { id: 'filming', label: 'Çekim Takip', icon: <Video size={20}/> },
+    { id: 'editing', label: 'Montaj Takip', icon: <Scissors size={20}/> },
+    { id: 'calendar', label: 'Çekim Takvimi', icon: <Calendar size={20}/> },
+    { id: 'instructors', label: 'Eğitmen Yönetimi', icon: <Users size={20}/> },
+  ];
+
+  const allowedMenu = menuItems.filter(item => userRole.access.includes(item.id));
+
+  return (
+    <div className="flex h-screen bg-gray-100 font-sans overflow-hidden relative">
+      {isMobileMenuOpen && (
+        <div 
+          className="fixed inset-0 bg-black/50 z-20 md:hidden"
+          onClick={() => setIsMobileMenuOpen(false)}
+        />
+      )}
+      <div className={`
+        fixed inset-y-0 left-0 z-30 w-64 bg-slate-900 text-white flex flex-col shadow-xl transform transition-transform duration-300 ease-in-out
+        ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}
+        md:relative md:translate-x-0
+      `}>
+        <div className="p-6 border-b border-slate-800 flex justify-between items-center">
+          <div>
+            <h1 className="text-xl font-bold tracking-tight">Eİİ <span className="text-indigo-400">UZEM</span></h1>
+            <p className="text-xs text-slate-400 mt-1">Panel</p>
+          </div>
+          <button onClick={() => setIsMobileMenuOpen(false)} className="md:hidden text-slate-400"><X size={20}/></button>
+        </div>
+        
+        <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
+          {allowedMenu.map(item => (
+            <button
+              key={item.id}
+              onClick={() => { setActiveTab(item.id); setIsMobileMenuOpen(false); }}
+              className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all duration-200 ${
+                activeTab === item.id 
+                  ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-900/50' 
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              {item.icon}
+              <span className="font-medium">{item.label}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="p-4 border-t border-slate-800">
+          <div className="bg-slate-800 rounded-lg p-3 mb-3">
+            <div className="text-xs text-slate-400">Giriş Yapan</div>
+            <div className="font-bold text-sm truncate" title={userRole.name}>{userRole.name}</div>
+          </div>
+          <button 
+            onClick={handleLogout}
+            className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 rounded-lg transition-colors text-sm font-medium"
+          >
+            <LogOut size={16}/> Çıkış Yap
+          </button>
+        </div>
+      </div>
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <header className="bg-white h-16 border-b border-gray-200 flex items-center justify-between px-4 md:px-8 flex-shrink-0">
+          <div className="flex items-center gap-3">
+            <button onClick={() => setIsMobileMenuOpen(true)} className="md:hidden p-2 text-gray-600 hover:bg-gray-100 rounded-lg">
+              <Menu size={24} />
+            </button>
+            <h2 className="text-xl font-semibold text-gray-800">
+              {menuItems.find(m => m.id === activeTab)?.label}
+            </h2>
+          </div>
+          <div className="text-sm text-gray-500 hidden sm:block">
+             {new Date().toLocaleDateString('tr-TR', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+          </div>
+        </header>
+        <main className="flex-1 p-4 md:p-6 overflow-hidden flex flex-col h-full w-full">
+          {activeTab === 'dashboard' && <DashboardPage currentUser={userRole} />}
+          {activeTab === 'education' && <EducationPage currentUser={userRole} />}
+          {activeTab === 'filming' && <FilmingPage currentUser={userRole} />}
+          {activeTab === 'editing' && <EditingPage currentUser={userRole} />}
+          {activeTab === 'calendar' && <CalendarPage currentUser={userRole} />}
+          {activeTab === 'instructors' && <InstructorPage currentUser={userRole} />}
+        </main>
+      </div>
+    </div>
+  );
+}
