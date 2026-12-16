@@ -84,7 +84,7 @@ const ROLES = {
 const LOOKUPS = {
   DAL: ['Mesleki ve Teknik', 'Kişisel Gelişim', 'Güzel Sanatlar', 'El Sanatları ve Zanaat'],
   ALAN: [
-    'Bilişim Teknolojileri', 'Çocuk Gelişimi ve Eğitimi', 'Dil Eğitimleri', 'İş ve İşleme Sanatları',
+    'Bilişim Teknolojileri', 'Çocuk Gelişimi ve Eğitimi', 'Dil Eğitimleri', 'Örgü ve İşleme Sanatları', 'Dekoratif El Ürünleri Yapımı',
     'Gastronomi ve Mutfak Sanatları', 'Görsel İletişim ve Grafik Tasarım', 'Güzellik ve Saç Bakım Hizmetleri',
     'Kişisel Gelişim ve Eğitim', 'Medya ve İletişim', 'Moda Tasarımı ve Tekstil Teknolojisi',
     'Muhasebe ve Finansman', 'Müzik', 'Robotik ve Yapay Zekâ', 'Sahne Sanatları', 'Sanat ve Tasarım',
@@ -1073,31 +1073,35 @@ const InstructorPage = ({ currentUser }) => {
         return () => unsub();
     }, [currentUser]);
 
-    const handleAdd = async (form) => {
-        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'instructor_management'), { ...form, createdAt: serverTimestamp() });
-    };
- const handleUpdate = async (id, form) => {
-  const existing = data.find(d => d.id === id);
-  const updatedForm = { ...form };
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const handleAdd = async (form) => {
+    const cleanForm = Object.fromEntries(
+      Object.entries(form).filter(([k, v]) => k !== 'id' && v !== undefined)
+    );
+    await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'instructor_management'), {
+      ...cleanForm,
+      createdAt: serverTimestamp()
+    });
+  };
 
-  if (existing && existing.durum !== updatedForm.durum) {
-    if (existing.durum === 'Eğitmen İçerik Hazırlıyor' && !updatedForm.icerikDurumBitis) {
-      updatedForm.icerikDurumBitis = todayStr;
+  const handleUpdate = async (id, form) => {
+    const docId = id || form?.id;
+    if (!docId) {
+      alert('Kayıt kimliği (ID) bulunamadı, lütfen sayfayı yenileyip tekrar deneyin.');
+      return;
     }
-    if (existing.durum === 'Ekran Çekiminde' && !updatedForm.ekranCekimiBitis) {
-      updatedForm.ekranCekimiBitis = todayStr;
+    const cleanForm = Object.fromEntries(
+      Object.entries(form).filter(([k, v]) => k !== 'id' && v !== undefined)
+    );
+    try {
+      await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'instructor_management', docId), {
+        ...cleanForm,
+        updatedAt: serverTimestamp()
+      });
+    } catch (err) {
+      console.error('Eğitmen güncelleme hatası:', err);
+      alert('Kaydetme sırasında bir hata oluştu: ' + err.message);
     }
-    if (existing.durum === 'Çekimde' && !updatedForm.cekimDurumBitis) {
-      updatedForm.cekimDurumBitis = todayStr;
-    }
-    if (existing.durum === 'Montajda' && !updatedForm.montajDurumBitis) {
-      updatedForm.montajDurumBitis = todayStr;
-    }
-  }
-
-  await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'education_tracking', id), updatedForm);
-};
+  };
     const handleDelete = async (id) => {
         if(window.confirm('Bu kaydı silmek istediğinize emin misiniz?')) {
             await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'instructor_management', id));
